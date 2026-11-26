@@ -78,6 +78,8 @@ func TestNodeSpawnThroughHyphae(t *testing.T) {
 			const id = "com.example.clock"
 			binary := filepath.Join(t.TempDir(), "example binary")
 			p := New()
+			p.Open()
+			t.Cleanup(p.Close)
 			p.nodes[id] = lifecycleNode(t, id, manifest.Hyphae, binary)
 
 			handler := &lifecycleHyphae{
@@ -90,6 +92,8 @@ func TestNodeSpawnThroughHyphae(t *testing.T) {
 					result := "ok"
 					if !success {
 						result = `error code=Generic.Hyphae what="spawn failed"`
+					} else {
+						event.Dispatch().NodeConnection.Notify(id)
 					}
 					raw := fmt.Sprintf("~%s:%s %s", req.Handle, req.Command, result)
 					ctx.Respond(message_event.Response(raw, "dev.sporeos.HYPHAE", req.Handle, ctx.Origin()))
@@ -116,8 +120,22 @@ func TestNodeSpawnInSporeSpace(t *testing.T) {
 	}
 	const id = "com.example.local"
 	p := New()
+	p.Open()
+	t.Cleanup(p.Close)
 	p.nodes[id] = lifecycleNode(t, id, manifest.Spore, binary)
-	if !p.nodeSpawn(id) {
+	result := make(chan bool, 1)
+	go func() { result <- p.nodeSpawn(id) }()
+	deadline := time.After(time.Second)
+	for !p.pending.Has(id) {
+		select {
+		case <-deadline:
+			t.Fatal("spawn did not register a waiter")
+		default:
+			time.Sleep(time.Millisecond)
+		}
+	}
+	event.Dispatch().NodeConnection.Notify(id)
+	if !<-result {
 		t.Fatal("nodeSpawn() failed")
 	}
 }

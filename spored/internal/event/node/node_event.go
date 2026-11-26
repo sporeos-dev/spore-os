@@ -19,6 +19,14 @@ type INodeConnectionHandler interface {
 	OnNodeConnection(id string)
 }
 
+type INodeReadyHandler interface {
+	OnNodeReady(id string)
+}
+
+type INodeConnectionFailureHandler interface {
+	OnNodeConnectionFailure(id string)
+}
+
 type INodeDisconnectionHandler interface {
 	OnNodeDisconnection(id string)
 }

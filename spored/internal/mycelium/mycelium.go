@@ -113,7 +113,7 @@ func (m *Mycelium) OnMessage(ctx message_event.IMessageContext) {
 			return
 		}
 
-		destination, ok := m.handles.consumeHandle(handle)
+		destination, ok := m.handles.consumeHandle(handle, origin)
 		if !ok {
 			// handle not found
 			// cannot respond
@@ -151,18 +151,10 @@ func (m *Mycelium) OnMessage(ctx message_event.IMessageContext) {
 			return
 		}
 
-		ok = m.handles.mapHandle(handle, origin)
-		if !ok {
-			reserr := message_event.ResponseError(error.Collision, error.Mycelium, "handle collision", handle, command, origin)
-			event.Dispatch().Response.Notify(reserr)
-			return
-		}
-
 		node, fqName, ok := m.commands.retrieveNodeAndFqName(command)
 		if !ok {
 			reserr := message_event.ResponseError(error.Missing, error.Mycelium, "unknown command", handle, command, origin)
 			event.Dispatch().Response.Notify(reserr)
-			m.handles.deleteHandle(handle)
 			return
 		}
 
@@ -170,7 +162,13 @@ func (m *Mycelium) OnMessage(ctx message_event.IMessageContext) {
 		if !can {
 			reserr := message_event.ResponseError(error.NotPermitted, error.Mycelium, "not allowed", handle, command, origin)
 			event.Dispatch().Response.Notify(reserr)
-			m.handles.deleteHandle(handle)
+			return
+		}
+
+		ok = m.handles.mapHandle(handle, origin, node)
+		if !ok {
+			reserr := message_event.ResponseError(error.Collision, error.Mycelium, "handle collision", handle, command, origin)
+			event.Dispatch().Response.Notify(reserr)
 			return
 		}
 
@@ -227,16 +225,8 @@ func (m *Mycelium) OnSynchronizedRequest(ctx sync_event.ISynchronizedRequestCont
 			return
 		}
 
-		ok = m.handles.mapHandle(handle, ctx.Origin())
-		if !ok {
-			res := message_event.ResponseError(error.Collision, error.Mycelium, "handle collision", handle, command, ctx.Origin())
-			ctx.Respond(res)
-			return
-		}
-
 		node, fqCmd, ok := m.commands.retrieveNodeAndFqName(command)
 		if !ok {
-			m.handles.deleteHandle(handle)
 			res := message_event.ResponseError(error.Missing, error.Mycelium, "unknown command", handle, command, ctx.Origin())
 			ctx.Respond(res)
 			return
@@ -251,8 +241,14 @@ func (m *Mycelium) OnSynchronizedRequest(ctx sync_event.ISynchronizedRequestCont
 		}
 		can := m.allowance.Can(origin, fqCmd, raw)
 		if !can {
-			m.handles.deleteHandle(handle)
 			res := message_event.ResponseError(error.NotPermitted, error.Mycelium, "not allowed", handle, command, ctx.Origin())
+			ctx.Respond(res)
+			return
+		}
+
+		ok = m.handles.mapHandle(handle, ctx.Origin(), node)
+		if !ok {
+			res := message_event.ResponseError(error.Collision, error.Mycelium, "handle collision", handle, command, ctx.Origin())
 			ctx.Respond(res)
 			return
 		}

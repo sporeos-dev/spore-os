@@ -37,9 +37,12 @@ import (
 )
 
 const handshakeTimeout = 5 * time.Second
+const spawnTimeout = 5 * time.Second
 var _ registry_event.IRegistryAnnouncementHandler = (*Pool)(nil)
 var _ registry_event.IRegistryWithdrawalHandler = (*Pool)(nil)
 var _ message_event.IRequestHandler = (*Pool)(nil)
+var _ node_event.INodeConnectionHandler = (*Pool)(nil)
+var _ node_event.INodeConnectionFailureHandler = (*Pool)(nil)
 
 type Pool struct {
 	*base.Base
@@ -58,7 +61,7 @@ type installation struct {
 func New() *Pool {
 	return &Pool{
 		Base:     base.New().SetName("nodepool"),
-		pending:  await.New(error.NodePool),
+		pending:  await.New(error.NodePool).WithTimeout(spawnTimeout),
 		nodes:    make(map[string]*node.Single),
 	}
 }
@@ -159,6 +162,21 @@ func (p *Pool) OnRegistryWithdrawal(ctx registry_event.IRegistryContext) {
 	}
 
 	witness.Error(error.Missing, error.NodePool, "cannot withdraw from registry", out.Pair("node", el.ID))
+}
+
+// node connection/failure handlers
+func (p *Pool) OnNodeConnection(id string) {
+	if p.pending.Has(id) {
+		response := message_event.Response("connected", "dev.sporeos.SPORE", id, "dev.sporeos.SPORE")
+		p.pending.Receive(response)
+	}
+}
+
+func (p *Pool) OnNodeConnectionFailure(id string) {
+	if p.pending.Has(id) {
+		response := message_event.Response("failed", "dev.sporeos.SPORE", id, "dev.sporeos.SPORE")
+		p.pending.Receive(response)
+	}
 }
 
 //
@@ -487,31 +505,54 @@ func (p *Pool) nodeSpawn(nodeid string) bool {
 		return false
 	}
 
+	id := single.Id()
+	ch := p.pending.Await(id)
+	defer p.pending.Delete(id)
+
 	switch namespace {
 	case manifest.Hyphae:
-		return hyphae.Hspawn(binary)
+		ok = hyphae.Hspawn(binary)
+		if !ok {
+			return false
+		}
 	case manifest.Spore:
 		if !file.IsReadable(binary) {
 			witness.Error(error.RuntimeFailure, error.NodePool, "spore-space binary is not readable", out.Pair("node", nodeid), out.Pair("path", binary))
 			return false
 		}
+
+		cmd := exec.Command(binary)
+		pal.ConfigureSpawnCommand(cmd)
+		erro := cmd.Start()
+		if erro != nil {
+			witness.Error(error.RuntimeFailure, error.NodePool, "failed to spawn node", out.Pair("node", nodeid), out.Pair("error", erro.Error()))
+			return false
+		}
+		go func() {
+			erro := cmd.Wait()
+			if erro != nil {
+				slog.Debug("spawned node exited", "node", nodeid, "error", erro)
+			}
+		}()
 	default:
 		witness.Error(error.Malformed, error.NodePool, "invalid node namespace", out.Pair("node", nodeid), out.Pair("namespace", string(namespace)))
 		return false
 	}
 
-	cmd := exec.Command(binary)
-	pal.ConfigureSpawnCommand(cmd)
-	if err := cmd.Start(); err != nil {
-		witness.Error(error.RuntimeFailure, error.NodePool, "failed to spawn node", out.Pair("node", nodeid), out.Pair("error", err.Error()))
+	response, ok := p.pending.WaitFor(id, ch)
+	if !ok {
 		return false
 	}
-	go func() {
-		if err := cmd.Wait(); err != nil {
-			slog.Debug("spawned node exited", "node", nodeid, "error", err)
-		}
-	}()
-	return true
+	switch response.Message() {
+	case "connected":
+		return true
+	case "failed":
+		witness.Error(error.HandshakeDenial, error.NodePool, "node handshake failed", out.Pair("node", id))
+		return false
+	default:
+		witness.Error(error.Malformed, error.NodePool, "unknown spawn result", out.Pair("node", id), out.Pair("result", response.Message()))
+		return false
+	}
 }
 
 func (p *Pool) nodeKill(nodeid string) bool {

@@ -8,20 +8,25 @@ import (
 	"sync"
 )
 
+type handleEntry struct {
+	requester string
+	responder string
+}
+
 type handleMap struct {
 	*base.Base
 	mu sync.RWMutex
-	handles map[string]string // handle, node
+	handles map[string]handleEntry
 }
 
 func newHandleMap() *handleMap {
 	return &handleMap{
 		Base: base.New().Set("mycelium", "handle-map"),
-		handles: make(map[string]string),
+		handles: make(map[string]handleEntry),
 	}
 }
 
-func (h *handleMap) mapHandle(handle, node string) bool {
+func (h *handleMap) mapHandle(handle, requester, responder string) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
@@ -31,21 +36,27 @@ func (h *handleMap) mapHandle(handle, node string) bool {
 		return false
 	}
 
-	h.handles[handle] = node
+	h.handles[handle] = handleEntry{requester, responder}
 	return true
 }
 
-func (h *handleMap) consumeHandle(handle string) (string, bool) {
+func (h *handleMap) consumeHandle(handle, responder string) (string, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	node, ok := h.handles[handle]
-	if ok {
-		delete(h.handles, handle)
-		return node, ok
+
+	entry, ok := h.handles[handle]
+	if !ok {
+		witness.Error(error.Missing, error.Mycelium, "handle missing", out.Pair("handle", handle))
+		return "", false
+	}
+	if entry.responder != responder {
+		witness.Error(error.NotPermitted, error.Mycelium, "response from unexpected node",
+			out.Pair("handle", handle), out.Pair("origin", responder))
+		return "", false
 	}
 
-	witness.Error(error.Missing, error.Mycelium, "handle missing", out.Pair("handle", handle))
-	return "", false
+	delete(h.handles, handle)
+	return entry.requester, true
 }
 
 func (h *handleMap) deleteHandle(handle string) {

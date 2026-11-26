@@ -217,14 +217,14 @@ func TestPipeTimeoutFalseOverridesDefault(t *testing.T) {
 
 func TestPipeRejectsInUseHandle(t *testing.T) {
 	m, endpoint := setupPipeTest(t, func(message_event.IRequestContext) string { return "" })
-	if !m.handles.mapHandle("h", "other") {
+	if !m.handles.mapHandle("h", "other", "") {
 		t.Fatal("could not reserve test handle")
 	}
 	m.OnMessage(message_event.Raw("source.read ~h | target.write", "caller"))
 	if response := pipeResult(t, endpoint); !strings.Contains(response.Message(), "HandleInUse.Pipe") {
 		t.Fatalf("response = %q", response.Message())
 	}
-	if destination, ok := m.handles.consumeHandle("h"); !ok || destination != "other" {
+	if destination, ok := m.handles.consumeHandle("h", ""); !ok || destination != "other" {
 		t.Fatalf("original handle mapping changed: %q, %t", destination, ok)
 	}
 	select {

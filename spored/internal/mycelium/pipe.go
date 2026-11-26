@@ -33,7 +33,7 @@ func (m *Mycelium) startPipe(raw, origin string) {
 	if !ok {
 		command = "n/a"
 	}
-	if !m.handles.mapHandle(handle, origin) {
+	if !m.handles.mapHandle(handle, origin, "") {
 		response := message_event.ResponseError(error.HandleInUse, error.Pipe, "handle in use", handle, command, origin)
 		event.Dispatch().Response.Notify(response)
 		return

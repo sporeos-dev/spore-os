@@ -44,8 +44,6 @@ type Single struct {
 	conn   net.Conn
 	reader *bufio.Reader
 	writer *writer
-	verificationDone   chan struct{}
-	verificationPassed bool
 
 	// events
 	broadcastHandler *broadcast_node.BroadcastHandler
@@ -209,6 +207,7 @@ func (s *Single) HandleConnection(conn net.Conn, reader *bufio.Reader, wr *bufio
 		wr.WriteString("FAIL manifest failure\n")
 		wr.Flush()
 		conn.Close()
+		event.Dispatch().NodeConnectionFailure.Notify(s.registry.ID)
 		return
 	}
 
@@ -222,6 +221,7 @@ func (s *Single) HandleConnection(conn net.Conn, reader *bufio.Reader, wr *bufio
 			wr.WriteString("FAIL developer checksum mismatch\n")
 			wr.Flush()
 			conn.Close()
+			event.Dispatch().NodeConnectionFailure.Notify(s.registry.ID)
 			return
 		}
 
@@ -233,6 +233,7 @@ func (s *Single) HandleConnection(conn net.Conn, reader *bufio.Reader, wr *bufio
 			wr.WriteString("FAIL hash error\n")
 			wr.Flush()
 			conn.Close()
+			event.Dispatch().NodeConnectionFailure.Notify(s.registry.ID)
 			return
 		}
 		if checksum == s.manifest.ExpectedChecksum {
@@ -243,6 +244,7 @@ func (s *Single) HandleConnection(conn net.Conn, reader *bufio.Reader, wr *bufio
 			wr.WriteString("FAIL manifest verification\n")
 			wr.Flush()
 			conn.Close()
+			event.Dispatch().NodeConnectionFailure.Notify(s.registry.ID)
 			return
 		}
 	}
@@ -253,6 +255,7 @@ func (s *Single) HandleConnection(conn net.Conn, reader *bufio.Reader, wr *bufio
 		wr.WriteString("FAIL manifest failure\n")
 		wr.Flush()
 		conn.Close()
+		event.Dispatch().NodeConnectionFailure.Notify(s.registry.ID)
 		return
 	}
 
@@ -261,6 +264,7 @@ func (s *Single) HandleConnection(conn net.Conn, reader *bufio.Reader, wr *bufio
 		wr.WriteString("FAIL manifest load failed\n")
 		wr.Flush()
 		conn.Close()
+		event.Dispatch().NodeConnectionFailure.Notify(s.registry.ID)
 		return
 	}
 	err = s.checkManifestForFailure()
@@ -269,6 +273,7 @@ func (s *Single) HandleConnection(conn net.Conn, reader *bufio.Reader, wr *bufio
 		wr.WriteString("FAIL manifest failure\n")
 		wr.Flush()
 		conn.Close()
+		event.Dispatch().NodeConnectionFailure.Notify(s.registry.ID)
 		return
 	}
 
@@ -277,6 +282,7 @@ func (s *Single) HandleConnection(conn net.Conn, reader *bufio.Reader, wr *bufio
 		wr.WriteString("FAIL manifest not verified\n")
 		wr.Flush()
 		conn.Close()
+		event.Dispatch().NodeConnectionFailure.Notify(s.registry.ID)
 		return
 	}
 
@@ -292,16 +298,20 @@ func (s *Single) HandleConnection(conn net.Conn, reader *bufio.Reader, wr *bufio
 		wr.WriteString("FAIL binary failure\n")
 		wr.Flush()
 		conn.Close()
+		event.Dispatch().NodeConnectionFailure.Notify(s.registry.ID)
 		return
 	}
 
-	connectionActivated := false
 	b.verify(conn)
 	if b.status.Get() == status.RequiresUserSpace {
-		writer.WriteRaw("OK")
-		s.activateConnection(conn, reader, writer, true)
-		connectionActivated = true
-		defer s.finishVerification(false)
+		if s.registry.ID == "dev.sporeos.HYPHAE" && !s.IsConnected() {
+			witness.Error(error.HandshakeDenial, error.Node, "hyphae cannot verify itself")
+			wr.WriteString("FAIL binary verification unavailable\n")
+			wr.Flush()
+			conn.Close()
+			event.Dispatch().NodeConnectionFailure.Notify(s.registry.ID)
+			return
+		}
 
 		pid, erro := pal.ProcessID(conn)
 		if erro != nil {
@@ -309,6 +319,7 @@ func (s *Single) HandleConnection(conn net.Conn, reader *bufio.Reader, wr *bufio
 			wr.WriteString("FAIL failed to get pid\n")
 			wr.Flush()
 			conn.Close()
+			event.Dispatch().NodeConnectionFailure.Notify(s.registry.ID)
 			return
 		}
 
@@ -318,6 +329,7 @@ func (s *Single) HandleConnection(conn net.Conn, reader *bufio.Reader, wr *bufio
 			wr.WriteString("FAIL binary hash\n")
 			wr.Flush()
 			conn.Close()
+			event.Dispatch().NodeConnectionFailure.Notify(s.registry.ID)
 			return
 		}
 		if checksum == s.registry.BinaryChecksum {
@@ -328,6 +340,7 @@ func (s *Single) HandleConnection(conn net.Conn, reader *bufio.Reader, wr *bufio
 			wr.WriteString("FAIL manifest verification\n")
 			wr.Flush()
 			conn.Close()
+			event.Dispatch().NodeConnectionFailure.Notify(s.registry.ID)
 			return
 		}
 	}
@@ -337,6 +350,7 @@ func (s *Single) HandleConnection(conn net.Conn, reader *bufio.Reader, wr *bufio
 		wr.WriteString("FAIL binary failure\n")
 		wr.Flush()
 		conn.Close()
+		event.Dispatch().NodeConnectionFailure.Notify(s.registry.ID)
 		return
 	}
 
@@ -345,20 +359,12 @@ func (s *Single) HandleConnection(conn net.Conn, reader *bufio.Reader, wr *bufio
 		wr.WriteString("FAIL binary verification\n")
 		wr.Flush()
 		conn.Close()
+		event.Dispatch().NodeConnectionFailure.Notify(s.registry.ID)
 		return
 	}
 
-	if !connectionActivated {
-		writer.WriteRaw("OK")
-		s.activateConnection(conn, reader, writer, false)
-	}
-
-	// The node may service the temporary binary.hash request above, but does
-	// not receive permissions until its binary checksum has been verified.
-	// s.permitter.RegisterNode(s.manifest)
-	if connectionActivated {
-		s.finishVerification(true)
-	}
+	writer.WriteRaw("OK")
+	s.activateConnection(conn, reader, writer)
 
 	// register parts to the event system
 	s.broadcastHandler.Connect(s.writer)
@@ -370,44 +376,16 @@ func (s *Single) HandleConnection(conn net.Conn, reader *bufio.Reader, wr *bufio
 	event.Dispatch().NodeConnection.Notify(s.registry.ID)
 }
 
-func (s *Single) activateConnection(conn net.Conn, reader *bufio.Reader, writer *writer, provisional bool) {
+func (s *Single) activateConnection(conn net.Conn, reader *bufio.Reader, writer *writer) {
 	_ = conn.SetReadDeadline(time.Time{})
 
 	s.mu.Lock()
 	s.conn = conn
 	s.reader = reader
 	s.writer = writer
-	if provisional {
-		s.verificationDone = make(chan struct{})
-		s.verificationPassed = false
-	}
 	s.mu.Unlock()
 
 	go s.listen()
-}
-
-func (s *Single) finishVerification(passed bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.verificationDone == nil {
-		return
-	}
-	s.verificationPassed = passed
-	close(s.verificationDone)
-	s.verificationDone = nil
-}
-
-func (s *Single) waitForVerification() bool {
-	s.mu.RLock()
-	done := s.verificationDone
-	s.mu.RUnlock()
-	if done == nil {
-		return true
-	}
-	<-done
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return s.verificationPassed
 }
 
 // readStatus reports the outcome of readMessage without spelling the builtin
@@ -471,6 +449,7 @@ func (s *Single) readMessage() (string, readStatus, readError) {
 }
 
 func (s *Single) listen() {
+	ready := false
 
 listen:
 	for {
@@ -501,10 +480,12 @@ listen:
 			continue
 		}
 
-		if !strings.HasPrefix(raw, "~") && !strings.Contains(strings.Fields(raw)[0], ".binary.hash") {
-			if !s.waitForVerification() {
-				continue
+		if raw == "READY" {
+			if !ready {
+				ready = true
+				event.Dispatch().NodeReady.Notify(s.registry.ID)
 			}
+			continue
 		}
 
 		msg := message_event.Raw(raw, s.registry.ID)

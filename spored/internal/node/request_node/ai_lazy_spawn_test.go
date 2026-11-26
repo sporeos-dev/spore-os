@@ -51,6 +51,7 @@ func TestLazyHyphaeSpawnUsesBinaryPath(t *testing.T) {
 				t.Fatalf("unexpected spawn request: %q", ctx.Message())
 			}
 			handler.Connect(writer)
+			handler.OnNodeReady(m.ID)
 			raw := fmt.Sprintf("~%s:%s ok", req.Handle, req.Command)
 			ctx.Respond(message_event.Response(raw, "dev.sporeos.HYPHAE", req.Handle, ctx.Origin()))
 		},

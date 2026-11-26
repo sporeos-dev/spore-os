@@ -20,8 +20,10 @@ type Dispatcher struct {
 	ManifestWithdrawal *SimpleEvent[manifest_event.IManifestWithdrawalHandler, manifest_event.IManifestWithdrawalContext]
 	Message *SimpleEvent[message_event.IMessageHandler, message_event.IMessageContext]
 	NodeConnection *IdentityEvent[node_event.INodeConnectionHandler]
+	NodeConnectionFailure *IdentityEvent[node_event.INodeConnectionFailureHandler]
 	NodeDisconnection *IdentityEvent[node_event.INodeDisconnectionHandler]
 	NodeInstallation *SimpleEvent[node_event.INodeInstallationHandler, node_event.INodeInstallationContext]
+	NodeReady *IdentityEvent[node_event.INodeReadyHandler]
 	NodeUninstallation *IdentityEvent[node_event.INodeUninstallationHandler]
 	RegistryAnnouncement *SimpleEvent[registry_event.IRegistryAnnouncementHandler, registry_event.IRegistryContext]
 	RegistryWithdrawal *SimpleEvent[registry_event.IRegistryWithdrawalHandler, registry_event.IRegistryContext]
@@ -77,6 +79,16 @@ func New() *Dispatcher {
 		NodeConnection: Identity(
 			func(sub node_event.INodeConnectionHandler, id string) {
 				sub.OnNodeConnection(id)
+			},
+		),
+		NodeReady: Identity(
+			func(sub node_event.INodeReadyHandler, id string) {
+				sub.OnNodeReady(id)
+			},
+		),
+		NodeConnectionFailure: Identity(
+			func(sub node_event.INodeConnectionFailureHandler, id string) {
+				sub.OnNodeConnectionFailure(id)
 			},
 		),
 		NodeDisconnection: Identity(
@@ -148,8 +160,10 @@ func (d *Dispatcher) Sub(base base.IBase) {
 	d.ManifestWithdrawal.Sub(base)
 	d.Message.Sub(base)
 	d.NodeConnection.Sub(base)
+	d.NodeConnectionFailure.Sub(base)
 	d.NodeDisconnection.Sub(base)
 	d.NodeInstallation.Sub(base)
+	d.NodeReady.Sub(base)
 	d.NodeUninstallation.Sub(base)
 	d.RegistryAnnouncement.Sub(base)
 	d.RegistryWithdrawal.Sub(base)
@@ -168,8 +182,10 @@ func (d *Dispatcher) Unsub(base base.IBase) {
 	d.ManifestWithdrawal.Unsub(base)
 	d.Message.Unsub(base)
 	d.NodeConnection.Unsub(base)
+	d.NodeConnectionFailure.Unsub(base)
 	d.NodeDisconnection.Unsub(base)
 	d.NodeInstallation.Unsub(base)
+	d.NodeReady.Unsub(base)
 	d.NodeUninstallation.Unsub(base)
 	d.RegistryAnnouncement.Unsub(base)
 	d.RegistryWithdrawal.Unsub(base)

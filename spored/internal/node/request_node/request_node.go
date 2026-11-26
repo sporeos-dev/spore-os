@@ -59,8 +59,15 @@ func (r *RequestHandler) Connect(writer iwriter) {
 	r.mu.Lock()
 	r.writer = writer
 	r.mu.Unlock()
+}
 
-	if r.pending.Has("lazy") {
+// the node announces READY once its setup is done, which is what completes a lazy launch
+func (r *RequestHandler) OnNodeReady(id string) {
+	r.mu.RLock()
+	mine := r.manifest != nil && r.manifest.ID == id
+	r.mu.RUnlock()
+
+	if mine && r.pending.Has("lazy") {
 		r.pending.Resolve("lazy")
 	}
 }
@@ -96,6 +103,10 @@ func (r *RequestHandler) OnRequest(ctx message_event.IRequestContext) {
 	// handle lazy launch
 	if !connected {
 		if r.manifest.Launch == manifest.Lazy {
+			if r.pending.Has("lazy") {
+				respondWithError(ctx, error.Collision, "lazy launch already in progress")
+				return
+			}
 			ch := r.pending.Await("lazy")
 			if r.manifest.Namespace == manifest.Hyphae {
 				ok := hyphae.Hspawn(r.manifest.GetBinaryPath())

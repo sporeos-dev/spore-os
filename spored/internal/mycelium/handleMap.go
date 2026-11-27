@@ -49,7 +49,7 @@ func (h *handleMap) consumeHandle(handle, responder string) (string, bool) {
 		witness.Error(error.Missing, error.Mycelium, "handle missing", out.Pair("handle", handle))
 		return "", false
 	}
-	if entry.responder != responder {
+	if entry.responder != responder && (responder != "dev.sporeos.SPORE" || entry.responder == "") {
 		witness.Error(error.NotPermitted, error.Mycelium, "response from unexpected node",
 			out.Pair("handle", handle), out.Pair("origin", responder))
 		return "", false

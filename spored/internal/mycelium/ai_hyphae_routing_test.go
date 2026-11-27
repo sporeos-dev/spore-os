@@ -142,14 +142,14 @@ func TestLazyHyphaeSpawnRoutesThroughMycelium(t *testing.T) {
 	}
 }
 
-func TestUnexpectedNodeAndHubSuccessCannotImpersonateNodeResponse(t *testing.T) {
+func TestUnexpectedNodeCannotImpersonateNodeResponse(t *testing.T) {
 	m, endpoint := setupPipeTest(t, func(ctx message_event.IRequestContext) string { return "" })
 	m.OnMessage(message_event.Raw("source.read ~h", "caller"))
 	pipeCall(t, endpoint)
 
 	for _, response := range []message_event.IMessageContext{
 		message_event.Raw("~h:source.read error code=Generic.Node what=failed", "other"),
-		message_event.Raw("~h:source.read ok", "dev.sporeos.SPORE"),
+		message_event.Raw("~h:source.read ok", "other"),
 	} {
 		m.OnMessage(response)
 		select {
@@ -162,6 +162,22 @@ func TestUnexpectedNodeAndHubSuccessCannotImpersonateNodeResponse(t *testing.T) 
 	m.OnMessage(message_event.Raw("~h:source.read ok", "source"))
 	if response := pipeResult(t, endpoint); response.Origin() != "source" {
 		t.Fatalf("response origin = %q", response.Origin())
+	}
+}
+
+func TestHubCanRespondToNodeRequest(t *testing.T) {
+	for _, result := range []string{"ok", "error code=Generic.Node what=failed"} {
+		t.Run(result, func(t *testing.T) {
+			m, endpoint := setupPipeTest(t, func(message_event.IRequestContext) string { return "" })
+			m.OnMessage(message_event.Raw("source.read ~h", "caller"))
+			pipeCall(t, endpoint)
+
+			m.OnMessage(message_event.Raw("~h:source.read "+result, "dev.sporeos.SPORE"))
+			response := pipeResult(t, endpoint)
+			if response.Origin() != "dev.sporeos.SPORE" || !strings.Contains(response.Message(), result) {
+				t.Fatalf("response = %q from %q", response.Message(), response.Origin())
+			}
+		})
 	}
 }
 
@@ -178,5 +194,39 @@ func TestHubErrorCannotConsumePipeReservation(t *testing.T) {
 	}
 	if destination, ok := m.handles.consumeHandle("h", ""); !ok || destination != "caller" {
 		t.Fatalf("pipe reservation = %q, %t", destination, ok)
+	}
+}
+
+func TestUnavailableNodeReturnsHubErrorForDirectAndPipeCalls(t *testing.T) {
+	for _, pipe := range []bool{false, true} {
+		name := "direct"
+		if pipe {
+			name = "pipe"
+		}
+		t.Run(name, func(t *testing.T) {
+			m, endpoint := setupPipeTest(t, func(ctx message_event.IRequestContext) string {
+				return fmt.Sprintf("~%s:%s ok", ctx.Handle(), ctx.Command())
+			})
+			node := &manifest.Manifest{ID: "unavailable", Api: []manifest.Command{{Name: "run"}}}
+			m.commands.OnManifestAnnouncement(manifest_event.New(node))
+			handler := request_node.New()
+			handler.Open(node)
+			t.Cleanup(handler.Close)
+
+			raw := "unavailable.run ~h"
+			if pipe {
+				raw += " | target.write"
+			}
+			m.OnMessage(message_event.Raw(raw, "caller"))
+			response := pipeResult(t, endpoint)
+			if !strings.Contains(response.Message(), "ConnectionFailure.Node") || response.Origin() != "dev.sporeos.SPORE" {
+				t.Fatalf("response = %q from %q", response.Message(), response.Origin())
+			}
+			select {
+			case call := <-endpoint.calls:
+				t.Fatalf("unexpected subsequent call: %s", call.Command())
+			default:
+			}
+		})
 	}
 }

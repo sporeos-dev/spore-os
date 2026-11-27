@@ -15,6 +15,16 @@ x86_64. A C compiler (Xcode Command Line Tools) is required to build.
 On Windows, build the parser library for the target architecture first and use
 a GNU-compatible C/C++ toolchain such as LLVM-MinGW.
 
+When updating the client-library sources, rebuild the parser and client
+archives before rebuilding the hub and nodes. v0d3 sends complete multiline
+values as quoted strings on one wire line, for example
+`content="first line\nsecond line\n"`.
+
+Go's build cache does not detect changes to C libraries used through CGo.
+After rebuilding the archives, use `go build -a ./...` and
+`go test -a -count=1 ./...` from `spored` to force dependent packages to
+rebuild. The macOS installer build script uses `go build -a` for its binaries.
+
 ## Building
 
 ```bash

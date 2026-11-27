@@ -9,7 +9,6 @@ import (
 	message_event "spored/internal/event/message"
 	sync_event "spored/internal/event/sync"
 	"spored/internal/utilities/error"
-	"spored/internal/utilities/message"
 	"spored/internal/witness"
 	"strconv"
 	"strings"
@@ -177,14 +176,6 @@ func splitPipe(raw string) []string {
 			i += size
 			continue
 		}
-		if len(delimiters) == 0 && r == '<' && i > 0 && raw[i-1] == '=' && strings.HasPrefix(raw[i:], "<<") {
-			end := message.BlockEnd(raw, i+2)
-			if end < 0 {
-				break
-			}
-			i = end
-			continue
-		}
 		switch r {
 		case '"', '\'':
 			quote = r
@@ -295,7 +286,6 @@ func pipeFields(raw string) ([]string, bool) {
 			continue
 		}
 		start := i
-		valueStart := -1
 		var quote rune
 		var delimiters []rune
 		for i < len(raw) {
@@ -315,14 +305,6 @@ func pipeFields(raw string) ([]string, bool) {
 			if len(delimiters) == 0 && unicode.IsSpace(r) {
 				break
 			}
-			if i == valueStart && strings.HasPrefix(raw[i:], "<<") {
-				end := message.BlockEnd(raw, i+2)
-				if end < 0 {
-					return nil, false
-				}
-				i = end
-				continue
-			}
 			switch r {
 			case '"', '\'':
 				quote = r
@@ -335,10 +317,6 @@ func pipeFields(raw string) ([]string, bool) {
 					return nil, false
 				}
 				delimiters = delimiters[:len(delimiters)-1]
-			case '=':
-				if len(delimiters) == 0 && valueStart < 0 {
-					valueStart = i + size
-				}
 			}
 			i += size
 		}

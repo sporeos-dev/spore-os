@@ -57,10 +57,8 @@ func TestRetrieveResponsePreservesBody(t *testing.T) {
 			case <-time.After(time.Second):
 				t.Fatal("timed out waiting for retrieve response")
 			}
-			if strings.Contains(tt.body, "\n") {
-				if !strings.HasPrefix(raw, "~h1:"+command+" ok body=<<\n") || !strings.HasSuffix(raw, "\n>>") {
-					t.Fatalf("multiline body is not framed as a block: %q", raw)
-				}
+			if strings.ContainsAny(raw, "\r\n") || !strings.HasPrefix(raw, "~h1:"+command+` ok body="`) {
+				t.Fatalf("body is not a quoted value on one wire line: %q", raw)
 			}
 
 			parsed, ok := cparser.ParseAndValidate(raw)

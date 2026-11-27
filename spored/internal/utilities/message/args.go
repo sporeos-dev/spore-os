@@ -43,14 +43,7 @@ func GetArg(raw, arg string) (string, bool) {
 			return true
 		}
 
-		value = raw[valueStart:end]
-		if strings.HasPrefix(value, "<<") && strings.HasSuffix(value, ">>") {
-			content := value[2 : len(value)-2]
-			value = content[strings.IndexByte(content, '\n')+1:]
-			value = strings.TrimSuffix(value, "\n")
-		} else {
-			value = decodeArgText(value)
-		}
+		value = decodeArgText(raw[valueStart:end])
 		found = true
 		return true
 	}) {

@@ -54,15 +54,14 @@ func TestReservedFieldsAtTopLevel(t *testing.T) {
 		{"quoted value", `node.time text="cast=allowed" ~h`, ensureNoCast, true},
 		{"object value", `node.time data={cast=allowed} ~h`, ensureNoCast, true},
 		{"array value", `node.time data=[cast=allowed] ~h`, ensureNoCast, true},
-		{"block value", "node.time data=<<\ncast=allowed\n>> ~h", ensureNoCast, true},
-		{"parser sees cast after embedded block delimiter", "node.time data=<<\ntext >> cast=ambiguous\n>> ~h", ensureNoCast, false},
-		{"cast after block", "node.time data=<<\ntext\n>> cast=spoof ~h", ensureNoCast, false},
+		{"quoted multiline value", `node.time data="text\n>> cast=literal\n" ~h`, ensureNoCast, true},
+		{"cast after quoted multiline value", `node.time data="text\n" cast=spoof ~h`, ensureNoCast, false},
 		{"broadcast cast", "publish node.tick cast=spoof", ensureNoCast, false},
 		{"broadcast quoted value", `publish node.tick text="cast=allowed"`, ensureNoCast, true},
 		{"response capture", "~h:node.time ok capture=spoof", ensureNoCapture, false},
 		{"response capture with tab", "~h:node.time ok\tcapture=spoof", ensureNoCapture, false},
 		{"response quoted value", `~h:node.time ok text="capture=allowed"`, ensureNoCapture, true},
-		{"response after block", "~h:node.time data=<<\ntext\n>> capture=spoof ok", ensureNoCapture, false},
+		{"capture after quoted multiline value", `~h:node.time data="text\n" capture=spoof ok`, ensureNoCapture, false},
 	}
 
 	for _, tt := range tests {
@@ -142,9 +141,9 @@ func hasReservedWitness(events []witness_event.IWitnessContext) bool {
 	return false
 }
 
-func TestRequestHandleSkipsBlockContent(t *testing.T) {
+func TestRequestHandleSkipsQuotedMultilineContent(t *testing.T) {
 	event.Init()
-	raw := "node.time data=<<\n~not-the-handle\n>> cast=spoof ~actual"
+	raw := `node.time data="\n~not-the-handle\n" cast=spoof ~actual`
 	handle, ok := extractHandleFromRequest(raw)
 	if !ok || handle != "actual" {
 		t.Fatalf("handle = %q, %t; want actual, true", handle, ok)

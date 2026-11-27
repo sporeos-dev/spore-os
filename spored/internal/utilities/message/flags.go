@@ -56,14 +56,10 @@ func scanFlag(raw, flag string, visit func(start, end int) bool) bool {
 }
 
 func scanFields(raw string, visit func(start, end, valueStart int, bare bool) bool) bool {
-	valid, _ := scanFieldRange(raw, 0, len(raw), true, visit)
-	return valid
-}
-
-func scanFieldRange(raw string, from, limit int, hasHeader bool, visit func(start, end, valueStart int, bare bool) bool) (bool, bool) {
+	limit := len(raw)
 	fieldIndex := 0
 	publish := false
-	for i := from; i < limit; {
+	for i := 0; i < limit; {
 		r, size := utf8.DecodeRuneInString(raw[i:limit])
 		if unicode.IsSpace(r) {
 			i += size
@@ -72,7 +68,6 @@ func scanFieldRange(raw string, from, limit int, hasHeader bool, visit func(star
 
 		start := i
 		valueStart := -1
-		blockHeaderStart, blockHeaderEnd := -1, -1
 		var quote rune
 		var delimiters []rune
 		bare := true
@@ -93,20 +88,6 @@ func scanFieldRange(raw string, from, limit int, hasHeader bool, visit func(star
 			if len(delimiters) == 0 && unicode.IsSpace(r) {
 				break
 			}
-			if i == valueStart && strings.HasPrefix(raw[i:limit], "<<") {
-				end := BlockEnd(raw, i+2)
-				if end < 0 || end > limit {
-					return false, false
-				}
-				lineEnd := strings.IndexByte(raw[i+2:end], '\n')
-				if lineEnd < 0 {
-					return false, false
-				}
-				blockHeaderStart = i + 2
-				blockHeaderEnd = blockHeaderStart + lineEnd
-				i = end
-				continue
-			}
 			switch r {
 			case '"', '\'':
 				bare = false
@@ -119,7 +100,7 @@ func scanFieldRange(raw string, from, limit int, hasHeader bool, visit func(star
 				delimiters = append(delimiters, '}')
 			case ']', '}':
 				if len(delimiters) == 0 || delimiters[len(delimiters)-1] != r {
-					return false, false
+					return false
 				}
 				delimiters = delimiters[:len(delimiters)-1]
 			case '=':
@@ -131,43 +112,16 @@ func scanFieldRange(raw string, from, limit int, hasHeader bool, visit func(star
 			i += size
 		}
 		if quote != 0 || len(delimiters) != 0 {
-			return false, false
+			return false
 		}
 
 		field := raw[start:i]
-		if hasHeader && fieldIndex == 0 {
+		if fieldIndex == 0 {
 			publish = field == "publish"
 		} else if !(publish && fieldIndex == 1) && !visit(start, i, valueStart, bare) {
-			return true, false
-		}
-		if blockHeaderStart >= 0 {
-			valid, keepGoing := scanFieldRange(raw, blockHeaderStart, blockHeaderEnd, false, visit)
-			if !valid || !keepGoing {
-				return valid, keepGoing
-			}
+			return true
 		}
 		fieldIndex++
 	}
-	return true, true
-}
-
-// BlockEnd returns the index after a block's closing marker, or -1 if absent.
-// start is the index immediately following the opening << marker.
-func BlockEnd(raw string, start int) int {
-	for start < len(raw) {
-		offset := strings.Index(raw[start:], "\n>>")
-		if offset < 0 {
-			return -1
-		}
-		end := start + offset + len("\n>>")
-		if end == len(raw) {
-			return end
-		}
-		r, _ := utf8.DecodeRuneInString(raw[end:])
-		if unicode.IsSpace(r) {
-			return end
-		}
-		start = end
-	}
-	return -1
+	return true
 }

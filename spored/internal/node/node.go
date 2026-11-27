@@ -402,12 +402,7 @@ const (
 	readFailure
 )
 
-// readMessage reads one complete wire message, accumulating physical lines
-// that make up a block value (key=<< ... >>), mirroring spore_c's Client::listen().
 func (s *Single) readMessage() (string, readStatus, readError) {
-	var line string
-	multiline := false
-
 	for {
 		raw, readErr := s.reader.ReadString('\n')
 		if readErr != nil {
@@ -417,31 +412,8 @@ func (s *Single) readMessage() (string, readStatus, readError) {
 			return "", readFailure, readErr
 		}
 
-		currentLine := strings.TrimSuffix(raw, "\n")
-		currentLine = strings.TrimSuffix(currentLine, "\r")
-
-		if !multiline {
-			if strings.Contains(currentLine, "<<") {
-				multiline = true
-				line = currentLine + "\n"
-				continue
-			}
-			line = currentLine
-		} else {
-			isClose := currentLine == ">>" || strings.HasPrefix(currentLine, ">> ")
-			if !isClose {
-				line += currentLine + "\n"
-				continue
-			}
-			line += currentLine
-			if strings.Contains(currentLine, "<<") {
-				continue
-			}
-		}
-
-		multiline = false
-		line = strings.TrimSpace(line)
-		if line == "" {
+		line := strings.TrimSuffix(strings.TrimSuffix(raw, "\n"), "\r")
+		if strings.TrimSpace(line) == "" {
 			continue
 		}
 		return line, readOK, nil

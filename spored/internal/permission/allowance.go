@@ -86,7 +86,7 @@ func (a *Allowance) Can(node, capability, msg string) bool {
 
 	if slices.Contains(a.protectedCapabilities, capability) {
 		a.mu.Unlock()
-		return false
+		return node == "dev.sporeos.SPORE"
 	} else if slices.Contains(a.adminCapabilities, capability) {
 		a.mu.Unlock()
 		confirm, ok := hyphae.Confirm(node, capability)

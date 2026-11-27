@@ -119,6 +119,7 @@ func TestSynchronizedHyphaeCalls(t *testing.T) {
 }
 
 func TestManifestReadReturnsMultilineContent(t *testing.T) {
+	const want = "schema: SPORE/v0d3\r\nname: \"node\"\n# literal << and >>, path \\name\n"
 	event.Init()
 	handler := &syncAPITestHandler{
 		Base: base.New().SetName("hyphae-test"),
@@ -127,7 +128,7 @@ func TestManifestReadReturnsMultilineContent(t *testing.T) {
 			if !ok {
 				t.Fatal("invalid request")
 			}
-			raw := fmt.Sprintf("~%s:%s ok content=<<\nschema: SPORE/v0d3\nname: \"node\"\n>>", req.Handle, req.Command)
+			raw := fmt.Sprintf(`~%s:%s ok content="schema: SPORE/v0d3\r\nname: \"node\"\n# literal << and >>, path \\name\n"`, req.Handle, req.Command)
 			ctx.Respond(message_event.Response(raw, "dev.sporeos.HYPHAE", req.Handle, ctx.Origin()))
 		},
 	}
@@ -135,7 +136,7 @@ func TestManifestReadReturnsMultilineContent(t *testing.T) {
 	t.Cleanup(func() { event.Unsubscribe(handler) })
 
 	content, ok := ManifestRead("/home/node.manifest.spore.yaml")
-	if !ok || content != "schema: SPORE/v0d3\nname: \"node\"" {
+	if !ok || content != want {
 		t.Errorf("ManifestRead = %q, %v", content, ok)
 	}
 }

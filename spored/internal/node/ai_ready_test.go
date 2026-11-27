@@ -12,9 +12,22 @@ import (
 	"spored/internal/event"
 	message_event "spored/internal/event/message"
 	reg_el "spored/internal/registry/element"
+	"strings"
 	"testing"
 	"time"
 )
+
+func TestReadMessageWithQuotedManifestContent(t *testing.T) {
+	const manifest = `~h1:HYPHAE.manifest.read ok content="name: example\r\n# literal << and >>\n"`
+	const next = "~h2:example.next ok"
+	s := &Single{reader: bufio.NewReader(strings.NewReader(manifest + "\r\n" + next + "\n"))}
+	for _, want := range []string{manifest, next} {
+		got, status, err := s.readMessage()
+		if status != readOK || err != nil || got != want {
+			t.Fatalf("readMessage() = %q, %v, %v; want %q", got, status, err, want)
+		}
+	}
+}
 
 type readyProbe struct {
 	*base.Base

@@ -97,6 +97,14 @@ func (p *Pool) HandleConnection(conn net.Conn) {
 	nodeid = strings.TrimSpace(nodeid)
 	witness.Spore("node connecting", out.Pair("node", nodeid))
 
+	if nodeid == "dev.sporeos.SPORE" {
+		witness.Error(error.HandshakeDenial, error.Node, "hub identity is reserved")
+		writer.WriteString("FAIL hub identity is reserved\n")
+		writer.Flush()
+		conn.Close()
+		return
+	}
+
 	p.mu.RLock()
 	defer p.mu.RUnlock()
 	node, ok := p.nodes[nodeid]

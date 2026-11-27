@@ -67,7 +67,7 @@ func TestLoadManifestThroughHyphae(t *testing.T) {
 			if request.Command != "dev.sporeos.HYPHAE.manifest.read" || request.Args["path"] != path {
 				t.Fatalf("unexpected request: %+v", request)
 			}
-			raw := fmt.Sprintf("~%s:%s ok content=<<\nid: example.user\n>>", request.Handle, request.Command)
+			raw := fmt.Sprintf(`~%s:%s ok content="id: example.user\nname: User node\n"`, request.Handle, request.Command)
 			ctx.Respond(message_event.Response(raw, "dev.sporeos.HYPHAE", request.Handle, ctx.Origin()))
 		},
 	}

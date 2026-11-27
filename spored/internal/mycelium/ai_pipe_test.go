@@ -15,9 +15,9 @@ import (
 )
 
 func TestPipeSplitPreservesQuotedAndStructuredValues(t *testing.T) {
-	raw := "source.read text=\"a | b\" data=[one, {x='|'}] block=<<\ninside | block\n>> ~h | target.write |"
+	raw := `source.read text="a | b" data=[one, {x='|'}] body="first\ninside | text\n" ~h | target.write |`
 	want := []string{
-		"source.read text=\"a | b\" data=[one, {x='|'}] block=<<\ninside | block\n>> ~h",
+		`source.read text="a | b" data=[one, {x='|'}] body="first\ninside | text\n" ~h`,
 		"target.write",
 		"",
 	}
@@ -107,7 +107,7 @@ func pipeCall(t *testing.T, endpoint *pipeTestEndpoint) message_event.IRequestCo
 func TestPipeForwardsMatchingFieldsAndPreservesWireValues(t *testing.T) {
 	m, endpoint := setupPipeTest(t, func(ctx message_event.IRequestContext) string {
 		if ctx.Command() == "source.read" {
-			return fmt.Sprintf("~%s:source.read path=\"a \\\"quote\\\" | file\" data=<<\nline | content\n>> enabled ignored=value ok", ctx.Handle())
+			return fmt.Sprintf(`~%s:source.read path="a \"quote\" | file" data="first\nline | content\n" enabled ignored=value ok`, ctx.Handle())
 		}
 		return fmt.Sprintf("~%s:target.write result=done ok", ctx.Handle())
 	})
@@ -120,7 +120,7 @@ func TestPipeForwardsMatchingFieldsAndPreservesWireValues(t *testing.T) {
 	}
 	parsed, ok := cparser.ParseAndValidate(second.Message())
 	if !ok || parsed.Args["path"] != `a "quote" | file` ||
-		!strings.Contains(second.Message(), "data=<<\nline | content\n>>") ||
+		!strings.Contains(second.Message(), `data="first\nline | content\n"`) ||
 		!strings.Contains(second.Message(), " enabled") {
 		t.Fatalf("forwarded request = %q, parsed = %#v", second.Message(), parsed)
 	}

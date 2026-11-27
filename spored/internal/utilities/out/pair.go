@@ -21,13 +21,10 @@ func Pair(key string, value string) *pair {
 }
 
 func (p *pair) String() string {
-	if strings.Contains(p.Value, "\n") {
-		return fmt.Sprintf("%s=<<\n%s\n>>", p.Key, p.Value)
-	}
-
 	value := strings.NewReplacer(
 		`\`, `\\`,
 		`"`, `\"`,
+		"\n", `\n`,
 		"\r", `\r`,
 		"\t", `\t`,
 	).Replace(p.Value)

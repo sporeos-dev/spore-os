@@ -3,10 +3,8 @@ package mycelium
 import (
 	"spored/internal/cparser"
 	"spored/internal/utilities/error"
-	"spored/internal/utilities/message"
 	"spored/internal/utilities/out"
 	"spored/internal/witness"
-	"strings"
 	"unicode"
 	"unicode/utf8"
 )
@@ -54,14 +52,6 @@ func hasReservedArgument(raw, reserved string) bool {
 			}
 			if len(delimiters) == 0 && unicode.IsSpace(r) {
 				break
-			}
-			if i == valueStart && strings.HasPrefix(raw[i:], "<<") {
-				end := message.BlockEnd(raw, i+2)
-				if end < 0 {
-					return false
-				}
-				i = end
-				continue
 			}
 			switch r {
 			case '"', '\'':

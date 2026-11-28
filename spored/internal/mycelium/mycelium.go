@@ -4,6 +4,7 @@ import (
 	"spored/internal/base"
 	"spored/internal/event"
 	message_event "spored/internal/event/message"
+	role_event "spored/internal/event/role"
 	sync_event "spored/internal/event/sync"
 	"spored/internal/permission"
 	"spored/internal/utilities/await"
@@ -19,21 +20,23 @@ const defaultTimeout = 12 * time.Second
 
 type Mycelium struct {
 	*base.Base
-	handles  *handleMap
-	commands *commandMap
-	topics   *topics
-	pending *await.Pending
+	handles   *handleMap
+	commands  *commandMap
+	topics    *topics
+	pending   *await.Pending
 	allowance *permission.Allowance
+	streams   *streamMap
 }
 
 func New() *Mycelium {
 	return &Mycelium{
-		Base:     base.New().SetName("mycelium"),
-		handles:  newHandleMap(),
-		commands: newCommandMap(),
-		topics: newTopics(),
-		pending: await.New(error.Mycelium).WithTimeout(defaultTimeout),
+		Base:      base.New().SetName("mycelium"),
+		handles:   newHandleMap(),
+		commands:  newCommandMap(),
+		topics:    newTopics(),
+		pending:   await.New(error.Mycelium).WithTimeout(defaultTimeout),
 		allowance: permission.New(),
+		streams:   newStreamMap(),
 	}
 }
 
@@ -43,6 +46,7 @@ func (m *Mycelium) Open() {
 	event.Subscribe(m.commands)
 	event.Subscribe(m.topics)
 	event.Subscribe(m.allowance)
+	event.Subscribe(m.streams)
 }
 
 func (m *Mycelium) Close() {
@@ -50,6 +54,7 @@ func (m *Mycelium) Close() {
 	event.Unsubscribe(m.commands)
 	event.Unsubscribe(m.topics)
 	event.Unsubscribe(m.allowance)
+	event.Unsubscribe(m.streams)
 	event.Unsubscribe(m)
 }
 
@@ -79,7 +84,7 @@ func (m *Mycelium) OnMessage(ctx message_event.IMessageContext) {
 		if !ensureNoCast(raw) {
 			return
 		}
-		
+
 		raw = strings.TrimPrefix(raw, "publish ")
 
 		topic, ok := extractTopic(raw)
@@ -102,14 +107,101 @@ func (m *Mycelium) OnMessage(ctx message_event.IMessageContext) {
 	} else if strings.HasPrefix(raw, "~") { // response starts with a handle
 
 		witness.Incoming(raw, origin)
-		if !ensureNoCapture(raw) {
-			return
-		}
-
 		handle, ok := extractHandleFromResponse(raw)
 		if !ok {
 			// no handle
 			// cannot respond
+			return
+		}
+
+		ok = m.handles.checkHandle(handle, origin)
+		if !ok {
+			witness.Error(error.NotPermitted, error.Mycelium, "bad handle/origin match")
+			return
+		}
+
+		state, sub, ok := extractStreamInfo(raw)
+		if !ok {
+			m.streams.forceBadFrame(handle)
+			return
+		}
+
+		if state != streamChunk && state != streamNone && !ensureNoCapture(raw) {
+			return
+		}
+
+		// check && handle for streams
+		switch state {
+		case streamOpen:
+			cap := sub
+			fields, ok := extractStreamFields(raw)
+			if !ok {
+				return
+			}
+			ok = m.streams.openHandle(handle, cap, raw)
+			if !ok {
+				return
+			}
+			for _, field := range fields {
+				ok = m.streams.openField(handle, field)
+				if !ok {
+					return
+				}
+			}
+			
+			stream := role_event.Stream(raw)
+			event.Dispatch().Stream.Notify(stream)
+			return
+
+		case streamChunk:
+			field := sub
+			ok := m.streams.appendChunk(handle, field, raw)
+			if !ok {
+				return
+			}
+
+			stream := role_event.Stream(raw)
+			event.Dispatch().Stream.Notify(stream)
+			return
+
+		case streamClose:
+			field := sub
+			ok := m.streams.closeField(handle, field)
+			if !ok {
+				return
+			}
+
+			stream := role_event.Stream(raw)
+			event.Dispatch().Stream.Notify(stream)
+			return
+
+		case streamNone:
+			applicable, resRaw, ok := m.streams.completeHandle(handle, raw)
+			if !applicable {
+				break
+			} else if !ok {
+				destination, ok := m.handles.consumeHandle(handle, origin)
+				if !ok {
+					return
+				}
+
+				response := message_event.Response(
+					resRaw,
+					"dev.sporeos.SPORE",
+					handle,
+					destination)
+				if m.pending.Has(handle) {
+					m.pending.Receive(response)
+				} else {
+					event.Dispatch().Response.Notify(response)
+				}
+				return
+			}
+
+			raw = resRaw
+		}
+
+		if !ensureNoCapture(raw) {
 			return
 		}
 
@@ -187,7 +279,7 @@ func (m *Mycelium) OnSynchronizedRequest(ctx sync_event.ISynchronizedRequestCont
 		ctx.Respond(res)
 
 	} else if strings.HasPrefix(raw, "witness") {
-		
+
 		res := message_event.ResponseError(error.NotApplicable, error.Mycelium, "witness does not support synchronized requests", "n/a", "n/a", "n/a")
 		ctx.Respond(res)
 
@@ -204,7 +296,7 @@ func (m *Mycelium) OnSynchronizedRequest(ctx sync_event.ISynchronizedRequestCont
 	} else {
 
 		witness.Spore(raw, out.Pair("origin", ctx.Origin()))
-		
+
 		handle, ok := extractHandleFromRequest(raw)
 		if !ok {
 			res := message_event.ResponseError(error.Malformed, error.Mycelium, "bad handle", "n/a", "n/a", ctx.Origin())

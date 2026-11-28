@@ -15,13 +15,13 @@ type handleEntry struct {
 
 type handleMap struct {
 	*base.Base
-	mu sync.RWMutex
+	mu      sync.RWMutex
 	handles map[string]handleEntry
 }
 
 func newHandleMap() *handleMap {
 	return &handleMap{
-		Base: base.New().Set("mycelium", "handle-map"),
+		Base:    base.New().Set("mycelium", "handle-map"),
 		handles: make(map[string]handleEntry),
 	}
 }
@@ -38,6 +38,14 @@ func (h *handleMap) mapHandle(handle, requester, responder string) bool {
 
 	h.handles[handle] = handleEntry{requester, responder}
 	return true
+}
+
+func (h *handleMap) checkHandle(handle, responder string) bool {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	entry, ok := h.handles[handle]
+	return ok && (entry.responder == responder ||
+		(responder == "dev.sporeos.SPORE" && entry.responder != ""))
 }
 
 func (h *handleMap) consumeHandle(handle, responder string) (string, bool) {
@@ -64,4 +72,3 @@ func (h *handleMap) deleteHandle(handle string) {
 	defer h.mu.Unlock()
 	delete(h.handles, handle)
 }
-

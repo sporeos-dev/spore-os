@@ -19,6 +19,7 @@ import (
 	"spored/internal/node/broadcast_node"
 	"spored/internal/node/request_node"
 	"spored/internal/node/response_node"
+	"spored/internal/node/role_node"
 	"spored/internal/node/witness_node"
 	"spored/internal/pal"
 	reg_el "spored/internal/registry/element"
@@ -49,6 +50,7 @@ type Single struct {
 	broadcastHandler *broadcast_node.BroadcastHandler
 	requestHandler *request_node.RequestHandler
 	responseHandler *response_node.ResponseHandler
+	streamHandler *role_node.StreamHandler
 	witnessHandler *witness_node.WitnessHandler
 }
 
@@ -72,6 +74,7 @@ func New(registry *reg_el.Element) *Single {
 		broadcastHandler: broadcast_node.New(),
 		requestHandler: request_node.New(),
 		responseHandler: response_node.New(),
+		streamHandler: role_node.New(),
 		witnessHandler: witness_node.New(),
 	}
 
@@ -139,6 +142,7 @@ func (s *Single) Announce(m *manifest.Manifest) {
 	s.broadcastHandler.Open(s.manifest)
 	s.requestHandler.Open(s.manifest)
 	s.responseHandler.Open(s.manifest)
+	s.streamHandler.Open(s.manifest)
 	s.witnessHandler.Open(s.manifest)
 }
 
@@ -146,7 +150,9 @@ func (s *Single) Withdraw(m *manifest.Manifest) {
 	s.broadcastHandler.Close()
 	s.requestHandler.Close()
 	s.responseHandler.Close()
+	s.streamHandler.Close()
 	s.witnessHandler.Close()
+
 	man := manifest_event.New(m)
 	event.Dispatch().ManifestWithdrawal.Notify(man)
 	event.Unsubscribe(s)
@@ -370,6 +376,7 @@ func (s *Single) HandleConnection(conn net.Conn, reader *bufio.Reader, wr *bufio
 	s.broadcastHandler.Connect(s.writer)
 	s.requestHandler.Connect(s.writer)
 	s.responseHandler.Connect(s.writer)
+	s.streamHandler.Connect(s.writer)
 	s.witnessHandler.Connect(s.writer)
 
 	witness.Spore("handshake successful", out.Pair("node", s.registry.ID))
@@ -467,6 +474,7 @@ listen:
 	s.broadcastHandler.Disconnect()
 	s.requestHandler.Disconnect()
 	s.responseHandler.Disconnect()
+	s.streamHandler.Disconnect()
 	s.witnessHandler.Disconnect()
 
 	s.mu.Lock()

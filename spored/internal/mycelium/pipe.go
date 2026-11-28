@@ -158,6 +158,19 @@ func (m *Mycelium) runPipe(stages []string, origin, handle, firstCommand string)
 }
 
 func splitPipe(raw string) []string {
+	if strings.HasPrefix(raw, "~") {
+		headerEnd := strings.IndexFunc(raw, unicode.IsSpace)
+		if headerEnd < 0 {
+			headerEnd = len(raw)
+		}
+		header := raw[:headerEnd]
+		if marker := strings.Index(header, "<<"); marker >= 0 {
+			if _, ok := streamHeader(header[:marker]); ok {
+				return []string{raw}
+			}
+		}
+	}
+
 	var parts []string
 	var delimiters []rune
 	var quote rune

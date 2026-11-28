@@ -2,6 +2,7 @@ package message
 
 import (
 	"log/slog"
+	"spored/internal/utilities/out"
 	"spored/internal/utilities/parse"
 	"strings"
 )
@@ -51,6 +52,60 @@ func GetArg(raw, arg string) (string, bool) {
 		return "", false
 	}
 	return value, found
+}
+
+// ReplaceArg replaces the last matching top-level argument with a quoted
+// string value. It returns the original message and false if the argument is
+// absent or the message is malformed; it does not validate the whole message.
+func ReplaceArg(raw, arg, value string) (string, bool) {
+	if strings.TrimSpace(raw) == "" || arg == "" {
+		slog.Error("cannot replace argument in empty message or with empty name")
+		return raw, false
+	}
+
+	start, end, valueStart := 0, 0, 0
+	found := false
+	if !scanFields(raw, func(fieldStart, fieldEnd, fieldValueStart int, _ bool) bool {
+		if fieldValueStart >= 0 && decodeArgText(raw[fieldStart:fieldValueStart-1]) == arg {
+			start, end, valueStart = fieldStart, fieldEnd, fieldValueStart
+			found = true
+		}
+		return true
+	}) {
+		slog.Error("malformed message while replacing argument")
+		return raw, false
+	}
+	if !found {
+		return raw, false
+	}
+
+	key := raw[start : valueStart-1]
+	return raw[:start] + out.Pair(key, value).String() + raw[end:], true
+}
+
+// RemoveArg removes the last matching top-level argument.
+func RemoveArg(raw, arg string) (string, bool) {
+	if strings.TrimSpace(raw) == "" || arg == "" {
+		slog.Error("cannot remove argument from empty message or with empty name")
+		return raw, false
+	}
+
+	start, end := 0, 0
+	found := false
+	if !scanFields(raw, func(fieldStart, fieldEnd, valueStart int, _ bool) bool {
+		if valueStart >= 0 && decodeArgText(raw[fieldStart:valueStart-1]) == arg {
+			start, end = fieldStart, fieldEnd
+			found = true
+		}
+		return true
+	}) {
+		slog.Error("malformed message while removing argument")
+		return raw, false
+	}
+	if !found {
+		return raw, false
+	}
+	return raw[:start] + raw[end:], true
 }
 
 // GetArgIf returns the argument value, or fallback if the argument is absent.

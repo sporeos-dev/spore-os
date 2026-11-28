@@ -26,6 +26,28 @@ func TestPipeSplitPreservesQuotedAndStructuredValues(t *testing.T) {
 	}
 }
 
+func TestPipeSplitLeavesStreamChunkPayloadIntact(t *testing.T) {
+	tests := []string{
+		"~h:output<< first | second ",
+		`~h:output<< "unmatched | [ and <<`,
+		"~h:output<< ",
+		"~h:output<<missing-separator|other",
+	}
+	for _, raw := range tests {
+		if got := splitPipe(raw); !reflect.DeepEqual(got, []string{raw}) {
+			t.Errorf("splitPipe(%q) = %#v; want one unchanged frame", raw, got)
+		}
+	}
+}
+
+func TestPipeSplitStillAcceptsLeadingRequestHandle(t *testing.T) {
+	raw := "~h source.read | target.write"
+	want := []string{"~h source.read", "target.write"}
+	if got := splitPipe(raw); !reflect.DeepEqual(got, want) {
+		t.Errorf("splitPipe(%q) = %#v; want %#v", raw, got, want)
+	}
+}
+
 type pipeTestEndpoint struct {
 	*base.Base
 	calls     chan message_event.IRequestContext

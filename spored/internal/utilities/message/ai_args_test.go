@@ -91,6 +91,97 @@ func TestGetArgIf(t *testing.T) {
 	}
 }
 
+func TestReplaceArg(t *testing.T) {
+	tests := []struct {
+		name  string
+		raw   string
+		arg   string
+		value string
+		want  string
+		ok    bool
+	}{
+		{
+			"stream field and literal markers",
+			`~h:node.run note="body=<<" data=[{key: "body=<<"}] body=<< body2=<<`,
+			"body",
+			"hello \"world\"\\path\nline\tend",
+			`~h:node.run note="body=<<" data=[{key: "body=<<"}] body="hello \"world\"\\path\nline\tend" body2=<<`,
+			true,
+		},
+		{"empty string", "~h:run output=<<", "output", "", `~h:run output=""`, true},
+		{"preserve spacing", "run\tbody=<<\u2003~h", "body", "ok", "run\tbody=\"ok\"\u2003~h", true},
+		{"quoted key", `run bo"dy"=<< ~h`, "body", "ok", `run bo"dy"="ok" ~h`, true},
+		{"repeated argument", "run body=first body=last ~h", "body", "ok", `run body=first body="ok" ~h`, true},
+		{"absent", `run note="body=<<" ~h`, "body", "ok", `run note="body=<<" ~h`, false},
+		{"command is not an argument", "body=<< ~h", "body", "ok", "body=<< ~h", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, ok := ReplaceArg(tt.raw, tt.arg, tt.value)
+			if got != tt.want || ok != tt.ok {
+				t.Fatalf("ReplaceArg(%q, %q, %q) = %q, %t; want %q, %t",
+					tt.raw, tt.arg, tt.value, got, ok, tt.want, tt.ok)
+			}
+		})
+	}
+}
+
+func TestReplaceArgMalformedMessage(t *testing.T) {
+	var log bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	defer slog.SetDefault(previous)
+
+	raw := `~h:run body=<< other="unterminated`
+	got, ok := ReplaceArg(raw, "body", "value")
+	if got != raw || ok {
+		t.Fatalf("ReplaceArg returned %q, %t for malformed message", got, ok)
+	}
+	if !strings.Contains(log.String(), "malformed message") {
+		t.Errorf("missing malformed message log: %q", log.String())
+	}
+}
+
+func TestRemoveArg(t *testing.T) {
+	tests := []struct {
+		name string
+		raw  string
+		arg  string
+		want string
+		ok   bool
+	}{
+		{"top-level only", `~h:run note="body=<<" data=[{body: "<<"}] body=<<`, "body", `~h:run note="body=<<" data=[{body: "<<"}] `, true},
+		{"quoted key", `run bo"dy"=<< ~h`, "body", `run  ~h`, true},
+		{"repeated argument", "run body=one body=two ~h", "body", "run body=one  ~h", true},
+		{"absent", `run note="body=<<" ~h`, "body", `run note="body=<<" ~h`, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, ok := RemoveArg(tt.raw, tt.arg)
+			if got != tt.want || ok != tt.ok {
+				t.Fatalf("RemoveArg(%q, %q) = %q, %t; want %q, %t",
+					tt.raw, tt.arg, got, ok, tt.want, tt.ok)
+			}
+		})
+	}
+}
+
+func TestRemoveArgMalformedMessage(t *testing.T) {
+	var log bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	defer slog.SetDefault(previous)
+
+	raw := `~h:run body=<< other="unterminated`
+	got, ok := RemoveArg(raw, "body")
+	if got != raw || ok {
+		t.Fatalf("RemoveArg returned %q, %t for malformed message", got, ok)
+	}
+	if !strings.Contains(log.String(), "malformed message") {
+		t.Errorf("missing malformed message log: %q", log.String())
+	}
+}
+
 func TestGetArgMalformedMessage(t *testing.T) {
 	var log bytes.Buffer
 	previous := slog.Default()

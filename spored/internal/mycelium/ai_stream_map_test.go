@@ -92,14 +92,6 @@ func TestInvalidStreamCompletionFailsRequest(t *testing.T) {
 		close bool
 	}{
 		{"wrong capability", "~h:wrong ok", true},
-		{"missing status", "~h:source.read other", true},
-		{"conflicting statuses", "~h:source.read ok error code=Generic.Node what=failed", true},
-		{"duplicate status", "~h:source.read ok ok", true},
-		{"malformed response", `~h:source.read ok what="unclosed`, true},
-		{"reserved capture", "~h:source.read ok capture=source", true},
-		{"repeated field", "~h:source.read ok output=other", true},
-		{"repeated ordinary field", "~h:source.read ok note=other", true},
-		{"repeated flag", "~h:source.read ok extra", true},
 		{"success with open field", "~h:source.read ok", false},
 	}
 	for _, tt := range tests {

@@ -36,15 +36,17 @@ type streamEntry struct {
 	handle     string
 	capability string
 	raw        string
+	dest       string
 	fields     map[string]*fieldEntry
 	badFrame   bool
 }
 
-func newStreamEntry(handle, cap, raw string) *streamEntry {
+func newStreamEntry(handle, cap, raw, destination string) *streamEntry {
 	return &streamEntry{
 		handle:     handle,
 		capability: cap,
 		raw:        raw,
+		dest:       destination,
 		fields:     make(map[string]*fieldEntry),
 	}
 }
@@ -62,65 +64,65 @@ func newStreamMap() *streamMap {
 		streams: make(map[string]*streamEntry),
 	}
 }
-func (sm *streamMap) openHandle(handle, capability, raw string) bool {
+func (sm *streamMap) openHandle(handle, capability, raw, destination string) bool {
 	sm.mu.Lock()
 	defer sm.mu.Unlock()
 	if _, ok := sm.streams[handle]; ok {
 		witness.Error(error.Collision, error.Mycelium, "handle already exists")
 		return false
 	}
-	sm.streams[handle] = newStreamEntry(handle, capability, raw)
+	sm.streams[handle] = newStreamEntry(handle, capability, raw, destination)
 	return true
 }
 
-func (sm *streamMap) openField(handle, field string) bool {
+func (sm *streamMap) openField(handle, field string) (string, bool) {
 	sm.mu.Lock()
 	defer sm.mu.Unlock()
 	entry, ok := sm.streams[handle]
 	if !ok {
 		witness.Error(error.Missing, error.Mycelium, "handle not found")
-		return false
+		return "", false
 	}
 	_, ok = entry.fields[field]
 	if ok {
 		witness.Error(error.Collision, error.Mycelium, "field exists")
-		return false
+		return "", false
 	}
 	entry.fields[field] = newFieldEntry()
 	sm.streams[handle] = entry
-	return true
+	return entry.dest, true
 }
 
-func (sm *streamMap) appendChunk(handle, field, raw string) bool {
+func (sm *streamMap) appendChunk(handle, field, raw string) (string, bool) {
 	sm.mu.Lock()
 	defer sm.mu.Unlock()
 	entry, ok := sm.streams[handle]
 	if !ok {
 		witness.Error(error.Missing, error.Mycelium, "handle not found")
-		return false
+		return "", false
 	}
 	fe, ok := entry.fields[field]
 	if !ok {
 		entry.badFrame = true
 		witness.Error(error.Missing, error.Mycelium, "field not found")
-		return false
+		return "", false
 	}
 	if fe.complete {
 		entry.badFrame = true
 		witness.Error(error.RuntimeFailure, error.Mycelium, "field already complete")
-		return false
+		return "", false
 	}
 	rawIn, ok := removeFirstField(raw)
 	if !ok {
 		entry.badFrame = true
 		witness.Error(error.Malformed, error.Mycelium, "bad raw")
-		return false
+		return "", false
 	}
 	if strings.HasPrefix(rawIn, "//") {
-		return true
+		return entry.dest, true
 	}
 	fe.body += strings.NewReplacer(`\\`, `\`, `\n`, "\n", `\r`, "\r", `\t`, "\t").Replace(rawIn)
-	return true
+	return entry.dest, true
 }
 
 func (sm *streamMap) forceBadFrame(handle string) {
@@ -133,27 +135,27 @@ func (sm *streamMap) forceBadFrame(handle string) {
 	entry.badFrame = true
 }
 
-func (sm *streamMap) closeField(handle, field string) bool {
+func (sm *streamMap) closeField(handle, field string) (string, bool) {
 	sm.mu.Lock()
 	defer sm.mu.Unlock()
 	entry, ok := sm.streams[handle]
 	if !ok {
 		witness.Error(error.Missing, error.Mycelium, "handle not found")
-		return false
+		return "", false
 	}
 	fe, ok := entry.fields[field]
 	if !ok {
 		entry.badFrame = true
 		witness.Error(error.Missing, error.Mycelium, "field not found")
-		return false
+		return "", false
 	}
 	if fe.complete {
 		entry.badFrame = true
 		witness.Error(error.RuntimeFailure, error.Mycelium, "field already complete")
-		return false
+		return "", false
 	}
 	fe.complete = true
-	return true
+	return entry.dest, true
 }
 
 // applicable, raw response, ok

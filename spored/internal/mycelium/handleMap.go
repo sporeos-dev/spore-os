@@ -48,6 +48,13 @@ func (h *handleMap) checkHandle(handle, responder string) bool {
 		(responder == "dev.sporeos.SPORE" && entry.responder != ""))
 }
 
+func (h *handleMap) getRequester(handle string) (string, bool) {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	entry, ok := h.handles[handle]
+	return entry.requester, ok
+}
+
 func (h *handleMap) consumeHandle(handle, responder string) (string, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()

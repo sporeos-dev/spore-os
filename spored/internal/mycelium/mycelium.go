@@ -138,40 +138,45 @@ func (m *Mycelium) OnMessage(ctx message_event.IMessageContext) {
 			if !ok {
 				return
 			}
-			ok = m.streams.openHandle(handle, cap, raw)
+			dest, ok := m.handles.getRequester(handle)
+			if !ok {
+				witness.Error(error.Missing, error.Mycelium, "no destination while opening stream")
+				return
+			}
+			ok = m.streams.openHandle(handle, cap, raw, dest)
 			if !ok {
 				return
 			}
 			for _, field := range fields {
-				ok = m.streams.openField(handle, field)
+				dest, ok = m.streams.openField(handle, field)
 				if !ok {
 					return
 				}
 			}
 			
-			stream := role_event.Stream(raw)
+			stream := role_event.Stream(raw).WithSelected(dest)
 			event.Dispatch().Stream.Notify(stream)
 			return
 
 		case streamChunk:
 			field := sub
-			ok := m.streams.appendChunk(handle, field, raw)
+			dest, ok := m.streams.appendChunk(handle, field, raw)
 			if !ok {
 				return
 			}
 
-			stream := role_event.Stream(raw)
+			stream := role_event.Stream(raw).WithSelected(dest)
 			event.Dispatch().Stream.Notify(stream)
 			return
 
 		case streamClose:
 			field := sub
-			ok := m.streams.closeField(handle, field)
+			dest, ok := m.streams.closeField(handle, field)
 			if !ok {
 				return
 			}
 
-			stream := role_event.Stream(raw)
+			stream := role_event.Stream(raw).WithSelected(dest)
 			event.Dispatch().Stream.Notify(stream)
 			return
 

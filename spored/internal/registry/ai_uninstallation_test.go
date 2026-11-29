@@ -33,7 +33,7 @@ func (e *registryLifecycleEndpoint) OnMessage(ctx message_event.IMessageContext)
 
 func (e *registryLifecycleEndpoint) OnSynchronizedRequest(ctx sync_event.ISynchronizedRequestContext) {
 	req, ok := cparser.ParseAndValidate(ctx.Message())
-	if !ok || req.Command != "dev.sporeos.shell.confirm" {
+	if !ok || req.Command != "dev.sporeos.shell.io.confirm" {
 		return
 	}
 	raw := fmt.Sprintf("~%s:%s ok yes", req.Handle, req.Command)

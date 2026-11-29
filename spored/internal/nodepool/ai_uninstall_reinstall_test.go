@@ -181,7 +181,7 @@ func TestReinstallUsesResolvedNodeAndRegisteredManifest(t *testing.T) {
 		Base: base.New(),
 		handle: func(ctx sync_event.ISynchronizedRequestContext) {
 			req, ok := cparser.ParseAndValidate(ctx.Message())
-			if !ok || req.Command != "dev.sporeos.shell.confirm" {
+			if !ok || req.Command != "dev.sporeos.shell.io.confirm" {
 				t.Fatalf("unexpected request: %q", ctx.Message())
 			}
 			raw := fmt.Sprintf("~%s:%s ok yes", req.Handle, req.Command)

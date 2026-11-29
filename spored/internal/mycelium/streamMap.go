@@ -116,6 +116,9 @@ func (sm *streamMap) appendChunk(handle, field, raw string) bool {
 		witness.Error(error.Malformed, error.Mycelium, "bad raw")
 		return false
 	}
+	if strings.HasPrefix(rawIn, "//") {
+		return true
+	}
 	fe.body += strings.NewReplacer(`\\`, `\`, `\n`, "\n", `\r`, "\r", `\t`, "\t").Replace(rawIn)
 	return true
 }

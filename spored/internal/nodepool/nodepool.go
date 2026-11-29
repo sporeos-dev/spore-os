@@ -10,19 +10,18 @@ import (
 	"net"
 	"os"
 	"os/exec"
-	"slices"
 	"spored/internal/base"
 	"spored/internal/cparser"
 	"spored/internal/event"
 	message_event "spored/internal/event/message"
 	node_event "spored/internal/event/node"
 	registry_event "spored/internal/event/registry"
-	sync_event "spored/internal/event/sync"
 	"spored/internal/hyphae"
 	"spored/internal/manifest"
 	"spored/internal/node"
 	"spored/internal/pal"
 	reg_el "spored/internal/registry/element"
+	"spored/internal/spore"
 	"spored/internal/utilities/await"
 	"spored/internal/utilities/file"
 	"spored/internal/utilities/out"
@@ -406,47 +405,52 @@ func (p *Pool) nodeInstall(path string) bool {
 			witness.Error(error.NotPermitted, error.NodePool, "cannot install system manifest")
 			return false
 		case manifest.Developer:
-			raw := fmt.Sprintf("%s ~%s body='%s' lines=[ '%s', '%s', '%s', '%s' ]",
-				"dev.sporeos.shell.confirm",
-				makeHandle(),
-				"Are you sure you want to install this manfiest with developer trust?",
-				"Important",
-				"- we suggest you decline this offer unless you absolutely understand the risks",
-				"- only proceed if this node is your own node under development",
-				"- third-party nodes should not be accepted with developer trust")
-			
-			sreq := sync_event.Request(raw, "dev.sporeos.SPORE")
-			event.Dispatch().SynchronizedRequest.Notify(sreq)
-			srep := sreq.Response()
-			if srep == nil {
-				witness.Error(error.Missing, error.NodePool, "no response to developer trust confirmation")
-				return false
-			}
-			
-			pm, ok := cparser.ParseAndValidate(srep.Message())
+			confirmed, ok := spore.IoConfirm(
+				"Are you sure you want to install this manifest with developer trust?",
+				[]string {
+					"Important",
+					"- we suggest you decline this offer unless you absolutely understand the risks",
+					"- only proceed if this node is your own node under development",
+					"- third-party nodes should not be accepted with developer trust",
+				})
 			if !ok {
-				// witnessed in ParseAndValidate
+				witness.Spore("developer trust-check failed")
 				return false
-			}
-			if slices.Contains(pm.Flags, "error") || slices.Contains(pm.Flags, "cancelled") {
-				// witnessed in Incoming response
-				return false
-			} else if slices.Contains(pm.Flags, "no") {
+			} else if !confirmed {
 				witness.Spore("developer trust declined")
 				return false
-			} else if slices.Contains(pm.Flags, "yes") {
-				witness.Spore("developer trust accepted")
-				// accepted, continue on
 			} else {
-				witness.Error(error.Missing, error.NodePool, "response missing both 'yes' and 'no' flags")
-				return false
+				witness.Spore("developer trust accepted")
 			}
-			
+
 			m.ExpectedChecksum = "developer"
 
 		case manifest.Trusted:
 		case manifest.StandardTrust:
 		case manifest.Untrusted:
+		}
+
+		for _, permission := range m.Permissions {
+			confirmed, ok := spore.IoConfirm(
+				"Allow node " + m.ID + " permission to " + permission.Name + "?",
+				permission.Reasons)
+			if !ok {
+				witness.Spore("permission installation failed")
+				continue
+			} else if !confirmed {
+				witness.Spore("permission declined")
+				ok =spore.RevokePermission(m.ID, permission.Name, true)
+				if !ok {
+					witness.Spore("permission revoke failed")
+				}
+				continue
+			}
+
+			witness.Spore("permission granted")
+			ok = spore.GrantPermission(m.ID, permission.Name, true)
+			if !ok {
+				witness.Spore("permission grant failed")
+			}
 		}
 
 		man := node_event.New(m)
@@ -471,6 +475,10 @@ func (p *Pool) nodeUninstall(node string) bool {
 		return false
 	}
 	event.Dispatch().NodeUninstallation.Notify(id)
+
+	for _, permission := range n.Manifest().Permissions {
+		spore.RevokePermission(id, permission.Name, true)
+	}
 
 	p.mu.RLock()
 	_, stillInstalled := p.nodes[id]

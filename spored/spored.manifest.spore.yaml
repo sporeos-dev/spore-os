@@ -165,6 +165,10 @@ api:
         type: string
         description: Fully-qualified capability ID.
         required: true
+      - name: soft
+        type: flag
+        description: If already granted, do not fail.
+        required: false
   
   - name: permission.revoke
     description: Revoke permission from a node for a capability.
@@ -180,6 +184,10 @@ api:
         type: string
         description: Fully-qualified capability ID.
         required: true
+      - name: soft
+        type: flag
+        description: If permission not set, do not fail.
+        required: false
 
 # ==================================================================================
 # SPORE.persistence
@@ -224,7 +232,7 @@ api:
 # ==================================================================================
 # other
 
-  - name: confirm
+  - name: io.confirm
     description: Confirm an action.
     risk: standard
     usage:

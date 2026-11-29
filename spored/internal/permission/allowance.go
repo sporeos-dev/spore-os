@@ -249,16 +249,21 @@ func (a *Allowance) OnRequest(ctx message_event.IRequestContext) {
 				return
 			}
 
+			soft := slices.Contains(pm.Flags, "soft")
+
 			{
 				a.mu.Lock()
 				if slices.Contains(a.grants[node], capability) {
 					a.mu.Unlock()
-					witnessError(error.Collision, "already granted")
-					respondError(error.Collision, "already granted")
-					return
+					if !soft {
+						witnessError(error.Collision, "already granted")
+						respondError(error.Collision, "already granted")
+						return
+					}
+				} else {
+					a.grants[node] = append(a.grants[node], capability)
+					a.mu.Unlock()
 				}
-				a.grants[node] = append(a.grants[node], capability)
-				a.mu.Unlock()
 			}
 
 			response := message_event.Raw(
@@ -280,17 +285,21 @@ func (a *Allowance) OnRequest(ctx message_event.IRequestContext) {
 				respondError(error.Missing, "missing 'capability'")
 				return
 			}
+			soft := slices.Contains(pm.Flags, "soft")
 
 			{
 				a.mu.Lock()
 				if !slices.Contains(a.grants[node], capability) {
 					a.mu.Unlock()
-					witnessError(error.Missing, "not granted")
-					respondError(error.Missing, "not granted")
-					return
+					if !soft {
+						witnessError(error.Missing, "not granted")
+						respondError(error.Missing, "not granted")
+						return
+					}
+				} else {
+					a.grants[node] = slices.Delete(a.grants[node], slices.Index(a.grants[node], capability), slices.Index(a.grants[node], capability)+1)
+					a.mu.Unlock()
 				}
-				a.grants[node] = slices.Delete(a.grants[node], slices.Index(a.grants[node], capability), slices.Index(a.grants[node], capability)+1)
-				a.mu.Unlock()
 			}
 
 			response := message_event.Raw(

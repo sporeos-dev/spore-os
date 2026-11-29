@@ -7,9 +7,61 @@ import (
 	"spored/internal/event"
 	sync_event "spored/internal/event/sync"
 	"spored/internal/utilities/error"
+	"spored/internal/utilities/out"
 	"spored/internal/witness"
 	"sync/atomic"
 )
+
+func IoConfirm(body string, lines []string) (bool, bool) {
+
+	// setup
+	cmd := "dev.sporeos.shell.io.confirm"
+	handle := makeHandle()
+	var raw string
+	if lines == nil {
+		raw = fmt.Sprintf("%s ~%s %s", cmd, handle, out.Pair("body", body))
+	} else {
+		linesstr := "[ "
+		for i, l := range lines {
+			if i > 0 {
+				linesstr += ", "
+			}
+			linesstr += "'" + l + "'"
+		}
+		linesstr += " ]"
+		raw = fmt.Sprintf("%s ~%s %s lines=%s", cmd, handle, out.Pair("body", body), linesstr)
+	}
+
+	// send & receive
+	sreq := sync_event.Request(raw, "dev.sporeos.SPORE")
+	event.Dispatch().SynchronizedRequest.Notify(sreq)
+	srep := sreq.Response()
+	if srep == nil {
+		witness.Error(error.Missing, error.Spore, "missing response")
+		return false, false
+	}
+
+	pm, ok := cparser.ParseAndValidate(srep.Message())
+	if !ok {
+		// witnessed in ParseAndValidate
+		return false, false
+	}
+
+	// error/cancellation
+	if slices.Contains(pm.Flags, "error") ||
+	   slices.Contains(pm.Flags, "cancel") {
+		return false, false
+	}
+
+	if slices.Contains(pm.Flags, "no") {
+		return false, true
+	} else if slices.Contains(pm.Flags, "yes") {
+		return true, true
+	} else {
+		witness.Error(error.Generic, error.Spore, "unexpected response")
+		return false, false
+	}
+}
 
 func NodeSpawn(node string) bool {
 
@@ -151,6 +203,72 @@ func RequestPermission(node, cap string) (string, bool) {
 	}
 
 	return token, true
+}
+
+func GrantPermission(node, cap string, soft bool) bool {
+	// setup
+	cmd := "dev.sporeos.SPORE.permission.grant"
+	handle := makeHandle()
+	raw := fmt.Sprintf("%s ~%s %s %s", cmd, handle, out.Pair("node", node), out.Pair("capability", cap))
+	if soft {
+		raw += " soft"
+	}
+
+	// send & receive
+	sreq := sync_event.Request(raw, "dev.sporeos.SPORE")
+	event.Dispatch().SynchronizedRequest.Notify(sreq)
+	srep := sreq.Response()
+	if srep == nil {
+		witness.Error(error.Missing, error.Spore, "missing response")
+		return false
+	}
+
+	pm, ok := cparser.ParseAndValidate(srep.Message())
+	if !ok {
+		// witnessed in ParseAndValidate
+		return false
+	}
+
+	if slices.Contains(pm.Flags, "error") ||
+		slices.Contains(pm.Flags, "cancelled") {
+		witness.Error(error.Generic, error.Spore, "permission grant failed")
+		return false
+	}
+
+	return true
+}
+
+func RevokePermission(node, cap string, soft bool) bool {
+	// setup
+	cmd := "dev.sporeos.SPORE.permission.revoke"
+	handle := makeHandle()
+	raw := fmt.Sprintf("%s ~%s %s %s", cmd, handle, out.Pair("node", node), out.Pair("capability", cap))
+	if soft {
+		raw += " soft"
+	}
+
+	// send & receive
+	sreq := sync_event.Request(raw, "dev.sporeos.SPORE")
+	event.Dispatch().SynchronizedRequest.Notify(sreq)
+	srep := sreq.Response()
+	if srep == nil {
+		witness.Error(error.Missing, error.Spore, "missing response")
+		return false
+	}
+
+	pm, ok := cparser.ParseAndValidate(srep.Message())
+	if !ok {
+		// witnessed in ParseAndValidate
+		return false
+	}
+
+	if slices.Contains(pm.Flags, "error") ||
+		slices.Contains(pm.Flags, "cancelled") {
+		witness.Error(error.Generic, error.Spore, "permission revoke failed")
+		return false
+	}
+
+	return true
 }
 
 //

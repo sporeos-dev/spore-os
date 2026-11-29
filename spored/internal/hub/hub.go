@@ -56,6 +56,7 @@ func New() (*Hub, bool) {
 		return nil, false
 	}
 
+	h.mycelium.Load()
 	go h.listen()
 	h.registry.Load()
 

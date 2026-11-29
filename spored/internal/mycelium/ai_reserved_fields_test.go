@@ -75,7 +75,7 @@ func TestReservedFieldsAtTopLevel(t *testing.T) {
 
 func TestReservedFieldsRejectedBeforeRouting(t *testing.T) {
 	event.Init()
-	m := New()
+	m := newTestMycelium(t)
 	m.Open()
 	defer m.Close()
 	subscriber := &reservedFieldSubscriber{Base: base.New()}

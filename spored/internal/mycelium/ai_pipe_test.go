@@ -8,7 +8,9 @@ import (
 	"spored/internal/event"
 	manifest_event "spored/internal/event/manifest"
 	message_event "spored/internal/event/message"
+	sync_event "spored/internal/event/sync"
 	"spored/internal/manifest"
+	"spored/internal/utilities/out"
 	"strings"
 	"testing"
 	"time"
@@ -72,10 +74,89 @@ func (p *pipeTestEndpoint) OnResponse(ctx message_event.IResponseContext) {
 	p.responses <- ctx
 }
 
+type pipeTestStateSync struct {
+	*base.Base
+}
+
+func (s *pipeTestStateSync) OnSynchronizedRequest(ctx sync_event.ISynchronizedRequestContext) {
+	req, ok := cparser.ParseAndValidate(ctx.Message())
+	if !ok {
+		return
+	}
+	raw := fmt.Sprintf("~%s:%s ok body=\"{}\"", req.Handle, req.Command)
+	ctx.Respond(message_event.Response(raw, "dev.sporeos.SPORE", req.Handle, ctx.Origin()))
+}
+
+type pipeTestState struct {
+	*base.Base
+	body string
+}
+
+func (s *pipeTestState) Api() []string {
+	return []string{"dev.sporeos.SPORE.state.retrieve", "dev.sporeos.SPORE.state.persist"}
+}
+
+func (s *pipeTestState) OnRequest(ctx message_event.IRequestContext) {
+	result := "ok"
+	if strings.HasSuffix(ctx.Command(), ".retrieve") {
+		result += " " + out.Pair("body", s.body).String()
+	} else {
+		req, ok := cparser.ParseAndValidate(ctx.Message())
+		if !ok {
+			return
+		}
+		s.body = req.Args["body"]
+	}
+	raw := fmt.Sprintf("~%s:%s %s", ctx.Handle(), ctx.Command(), result)
+	event.Dispatch().Message.Notify(message_event.Raw(raw, "dev.sporeos.SPORE"))
+}
+
+func newTestMycelium(t *testing.T) *Mycelium {
+	t.Helper()
+	m := New()
+	sync := &pipeTestStateSync{Base: base.New()}
+	event.Subscribe(sync)
+	if !m.Load() {
+		t.Fatal("could not initialize test permissions")
+	}
+	event.Unsubscribe(sync)
+	state := &pipeTestState{Base: base.New(), body: "{}"}
+	event.Subscribe(state)
+	t.Cleanup(func() { event.Unsubscribe(state) })
+	man := &manifest.Manifest{
+		ID: "dev.sporeos.SPORE", Trust: manifest.System,
+		Api: []manifest.Command{{Name: "state.persist"}, {Name: "state.retrieve"}},
+	}
+	m.commands.OnManifestAnnouncement(manifest_event.New(man))
+	m.allowance.OnManifestAnnouncement(manifest_event.New(man))
+	return m
+}
+
+func TestMyceliumLoadsPermissionsFromState(t *testing.T) {
+	event.Init()
+	m := New()
+	m.Open()
+	t.Cleanup(m.Close)
+	state := &pipeTestState{Base: base.New(), body: "caller:\n  - source.read\n"}
+	event.Subscribe(state)
+	t.Cleanup(func() { event.Unsubscribe(state) })
+	man := &manifest.Manifest{
+		ID: "dev.sporeos.SPORE", Trust: manifest.System,
+		Api: []manifest.Command{{Name: "state.retrieve"}},
+	}
+	event.Dispatch().ManifestAnnouncement.Notify(manifest_event.New(man))
+	if !m.Load() {
+		t.Fatal("could not load permissions")
+	}
+	if !m.allowance.Can("caller", "source.read", "") {
+		t.Fatal("previously saved grant was not loaded at startup")
+	}
+}
+
 func setupPipeTest(t *testing.T, reply func(message_event.IRequestContext) string) (*Mycelium, *pipeTestEndpoint) {
 	t.Helper()
 	event.Init()
-	m := New()
+	m := newTestMycelium(t)
 	m.Open()
 	m.allowance.OnManifestAnnouncement(manifest_event.New(&manifest.Manifest{
 		ID: "caller", Trust: manifest.System,

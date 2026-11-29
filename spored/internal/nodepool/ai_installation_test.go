@@ -48,7 +48,7 @@ func TestNodeInstallValidatesAndRequiresRegistryAcknowledgment(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if got := New().nodeInstall(path); got != tt.want || handler.calls != tt.wantCalls {
+			if got := New().nodeInstall(path, "example.caller"); got != tt.want || handler.calls != tt.wantCalls {
 				t.Fatalf("nodeInstall() = %t, handler calls = %d; want %t, %d", got, handler.calls, tt.want, tt.wantCalls)
 			}
 		})

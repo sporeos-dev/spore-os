@@ -12,10 +12,10 @@ import (
 	"sync/atomic"
 )
 
-func IoConfirm(body string, lines []string) (bool, bool) {
+func IoConfirm(requester, body string, lines []string) (bool, bool) {
 
 	// setup
-	cmd := "dev.sporeos.shell.io.confirm"
+	cmd := "io.confirm"
 	handle := makeHandle()
 	var raw string
 	if lines == nil {
@@ -33,7 +33,7 @@ func IoConfirm(body string, lines []string) (bool, bool) {
 	}
 
 	// send & receive
-	sreq := sync_event.Request(raw, "dev.sporeos.SPORE")
+	sreq := sync_event.Request(raw, "dev.sporeos.SPORE:" + requester)
 	event.Dispatch().SynchronizedRequest.Notify(sreq)
 	srep := sreq.Response()
 	if srep == nil {
@@ -100,7 +100,7 @@ func StatePersist(key string, node string, body string) bool {
 	// setup
 	cmd := "dev.sporeos.SPORE.state.persist"
 	handle := makeHandle()
-	raw := fmt.Sprintf("%s ~%s key=%s body=%s", cmd, handle, key, body)
+	raw := fmt.Sprintf("%s ~%s %s %s", cmd, handle, out.Pair("key", key), out.Pair("body", body))
 
 	// send & receive
 	sreq := sync_event.Request(raw, "dev.sporeos.SPORE")
@@ -126,12 +126,12 @@ func StatePersist(key string, node string, body string) bool {
 	return true
 }
 
-func StateRetrieve(key string, node string) (string, bool) {
+func StateRetrieve(key string, node string) (string, bool, bool) {
 
 	// setup
 	cmd := "dev.sporeos.SPORE.state.retrieve"
 	handle := makeHandle()
-	raw := fmt.Sprintf("%s ~%s key=%s", cmd, handle, key)
+	raw := fmt.Sprintf("%s ~%s %s", cmd, handle, out.Pair("key", key))
 
 	// send & receive
 	sreq := sync_event.Request(raw, "dev.sporeos.SPORE")
@@ -139,28 +139,31 @@ func StateRetrieve(key string, node string) (string, bool) {
 	srep := sreq.Response()
 	if srep == nil {
 		witness.Error(error.Missing, error.Spore, "missing response")
-		return "", false
+		return "", false, false
 	}
 
 	pm, ok := cparser.ParseAndValidate(srep.Message())
 	if !ok {
 		// witnessed in ParseAndValidate
-		return "", false
+		return "", false, false
 	}
 
 	if slices.Contains(pm.Flags, "error") ||
 	   slices.Contains(pm.Flags, "cancelled") {
 		witness.Error(error.Generic, error.Spore, "error in response")
-		return "", false
+		return "", false, false
 	}
 
+	if slices.Contains(pm.Flags, "empty") {
+		return "", false, true
+	}
 	body, ok := pm.Args["body"]
 	if !ok {
 		witness.Error(error.Missing, error.Spore, "missing body")
-		return "", false
+		return "", false, false
 	}
 
-	return body, true
+	return body, true, true
 }
 
 func RequestPermission(node, cap string) (string, bool) {

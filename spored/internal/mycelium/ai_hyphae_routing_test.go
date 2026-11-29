@@ -53,7 +53,7 @@ func (w *lazyRoutingWriter) WriteMessage(message string) {
 
 func TestProtectedCallsAreLimitedToHubInternalRequests(t *testing.T) {
 	event.Init()
-	m := New()
+	m := newTestMycelium(t)
 	m.Open()
 	t.Cleanup(m.Close)
 	endpoint := &hyphaeRoutingEndpoint{Base: base.New(), calls: make(chan message_event.IRequestContext, 10)}

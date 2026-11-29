@@ -91,8 +91,12 @@ func (s *Storage) OnRequest(ctx message_event.IRequestContext) {
 				respondError(error.Missing, "missing 'key'")
 				return	
 			}
-			body, ok := s.stateRetrieve(origin, key)
+			body, found, ok := s.stateRetrieve(origin, key)
 			if !ok {
+				respondError(error.Generic, "retrieve failed")
+				return
+			}
+			if !found {
 				response := message_event.Raw(
 					fmt.Sprintf("~%s:%s ok empty", handle, command),
 					"dev.sporeos.SPORE")
@@ -127,16 +131,20 @@ func (s *Storage) statePersist(node, key, body string) bool {
 	return true
 }
 
-func (s *Storage) stateRetrieve(node, key string) (string, bool) {
+func (s *Storage) stateRetrieve(node, key string) (string, bool, bool) {
 	filename, ok := persistFileName(s.dataDirectory, key, node)
 	if !ok {
-		return "", false
+		return "", false, false
 	}
 	body, err := os.ReadFile(filename)
-	if err != nil {
-		return "", false
+	if os.IsNotExist(err) {
+		return "", false, true
 	}
-	return string(body), true
+	if err != nil {
+		witness.Error(error.Generic, error.Persistence, "read failed", out.Pair("err", err.Error()))
+		return "", false, false
+	}
+	return string(body), true, true
 }
 
 //
@@ -178,22 +186,39 @@ func persistFile(filename string, body []byte) bool {
 			out.Pair("err", persistError.Error()))
 		return false
 	}
-	if persistError := os.WriteFile(filename, body, 0600); persistError != nil {
+	f, persistError := os.CreateTemp(directory, ".state-*")
+	if persistError != nil {
 		witness.Error(
 			error.Generic,
 			error.Spore,
-			"write failed",
+			"create temporary file failed",
 			out.Pair("err", persistError.Error()))
 		return false
 	}
-	if persistError := os.Chmod(filename, 0600); persistError != nil {
-		witness.Error(
-			error.Generic,
-			error.Spore,
-			"chmod failed",
-			out.Pair("err", persistError.Error()))
+	tempPath := f.Name()
+	defer func() {
+		if tempPath != "" {
+			if err := os.Remove(tempPath); err != nil {
+				witness.Error(error.Generic, error.Spore, "remove temporary file failed", out.Pair("err", err.Error()))
+			}
+		}
+	}()
+	_, writeErr := f.Write(body)
+	closeErr := f.Close()
+	if writeErr != nil {
+		witness.Error(error.Generic, error.Spore, "write failed", out.Pair("err", writeErr.Error()))
+	}
+	if closeErr != nil {
+		witness.Error(error.Generic, error.Spore, "close failed", out.Pair("err", closeErr.Error()))
+	}
+	if writeErr != nil || closeErr != nil {
 		return false
 	}
+	if err := os.Rename(tempPath, filename); err != nil {
+		witness.Error(error.Generic, error.Spore, "replace failed", out.Pair("err", err.Error()))
+		return false
+	}
+	tempPath = ""
 	return true
 }
 

@@ -9,7 +9,7 @@ import (
 )
 
 type handleEntry struct {
-	requester string
+	origin    string
 	responder string
 }
 
@@ -26,7 +26,7 @@ func newHandleMap() *handleMap {
 	}
 }
 
-func (h *handleMap) mapHandle(handle, requester, responder string) bool {
+func (h *handleMap) mapHandle(handle, origin, responder string) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
@@ -36,7 +36,7 @@ func (h *handleMap) mapHandle(handle, requester, responder string) bool {
 		return false
 	}
 
-	h.handles[handle] = handleEntry{requester, responder}
+	h.handles[handle] = handleEntry{origin, responder}
 	return true
 }
 
@@ -52,7 +52,8 @@ func (h *handleMap) getRequester(handle string) (string, bool) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	entry, ok := h.handles[handle]
-	return entry.requester, ok
+	_, requester, _ := deconstructOrigin(entry.origin)
+	return requester, ok
 }
 
 func (h *handleMap) consumeHandle(handle, responder string) (string, bool) {
@@ -71,7 +72,8 @@ func (h *handleMap) consumeHandle(handle, responder string) (string, bool) {
 	}
 
 	delete(h.handles, handle)
-	return entry.requester, true
+	_, _, actor := deconstructOrigin(entry.origin)
+	return actor, true
 }
 
 func (h *handleMap) deleteHandle(handle string) {

@@ -81,7 +81,7 @@ func TestUninstallAndReinstallRejectAmbiguousSuffix(t *testing.T) {
 			}
 			var ok bool
 			if reinstall {
-				ok = p.nodeReinstall("alias")
+				ok = p.nodeReinstall("alias", "example.caller")
 			} else {
 				ok = p.nodeUninstall("alias")
 			}
@@ -180,8 +180,11 @@ func TestReinstallUsesResolvedNodeAndRegisteredManifest(t *testing.T) {
 	confirm := &lifecycleHyphae{
 		Base: base.New(),
 		handle: func(ctx sync_event.ISynchronizedRequestContext) {
+			if ctx.Origin() != "dev.sporeos.SPORE:example.caller" {
+				t.Errorf("confirmation origin = %q", ctx.Origin())
+			}
 			req, ok := cparser.ParseAndValidate(ctx.Message())
-			if !ok || req.Command != "dev.sporeos.shell.io.confirm" {
+			if !ok || req.Command != "io.confirm" {
 				t.Fatalf("unexpected request: %q", ctx.Message())
 			}
 			raw := fmt.Sprintf("~%s:%s ok yes", req.Handle, req.Command)
@@ -191,7 +194,7 @@ func TestReinstallUsesResolvedNodeAndRegisteredManifest(t *testing.T) {
 	event.Subscribe(confirm)
 	t.Cleanup(func() { event.Unsubscribe(confirm) })
 
-	if !p.nodeReinstall("sporeos.foundry.alias") {
+	if !p.nodeReinstall("sporeos.foundry.alias", "example.caller") {
 		t.Fatal("reinstall failed")
 	}
 	if registry.removed != id || p.nodes[id] == nil || p.nodes[id].Manifest().Path != path {

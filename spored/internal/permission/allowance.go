@@ -2,6 +2,7 @@ package permission
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"spored/internal/base"
 	"spored/internal/cparser"
@@ -20,6 +21,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"gopkg.in/yaml.v3"
 )
 
 var _ message_event.IRequestHandler = (*Allowance)(nil)
@@ -75,6 +78,10 @@ func New() *Allowance {
 
 func (a *Allowance) Open() {
 	event.Subscribe(a)
+}
+
+func (a *Allowance) Load() bool {
+	return a.load()
 }
 
 func (a *Allowance) Close() {
@@ -177,13 +184,13 @@ func (a *Allowance) OnRequest(ctx message_event.IRequestContext) {
 			}
 
 			// setup
-			hcmd := "dev.sporeos.shell.confirm"
+			hcmd := "dev.sporeos.shell.io.confirm"
 			nhandle := makeHandle()
 			ques := fmt.Sprintf("Do you permit [%s] to [%s]?", origin, capability)
 			raw := fmt.Sprintf("%s ~%s body=\"%s\" lines=%s", hcmd, nhandle, ques, reasons)
 
 			// send & receive
-			sreq := sync_event.Request(raw, "dev.sporeos.SPORE")
+			sreq := sync_event.Request(raw, "dev.sporeos.SPORE:" + origin)
 			event.Dispatch().SynchronizedRequest.Notify(sreq)
 			srep := sreq.Response()
 			if srep == nil {
@@ -252,16 +259,28 @@ func (a *Allowance) OnRequest(ctx message_event.IRequestContext) {
 			soft := slices.Contains(pm.Flags, "soft")
 
 			{
-				a.mu.Lock()
+				if !a.load() {
+					respondError(error.RuntimeFailure, "unable to load permissions")
+					return
+				}
+				a.mu.RLock()
 				if slices.Contains(a.grants[node], capability) {
-					a.mu.Unlock()
+					a.mu.RUnlock()
 					if !soft {
 						witnessError(error.Collision, "already granted")
 						respondError(error.Collision, "already granted")
 						return
 					}
 				} else {
-					a.grants[node] = append(a.grants[node], capability)
+					grants := maps.Clone(a.grants)
+					grants[node] = append(slices.Clone(grants[node]), capability)
+					a.mu.RUnlock()
+					if !a.save(grants) {
+						respondError(error.RuntimeFailure, "unable to save permissions")
+						return
+					}
+					a.mu.Lock()
+					a.grants = grants
 					a.mu.Unlock()
 				}
 			}
@@ -288,16 +307,29 @@ func (a *Allowance) OnRequest(ctx message_event.IRequestContext) {
 			soft := slices.Contains(pm.Flags, "soft")
 
 			{
-				a.mu.Lock()
+				if !a.load() {
+					respondError(error.RuntimeFailure, "unable to load permissions")
+					return
+				}
+				a.mu.RLock()
 				if !slices.Contains(a.grants[node], capability) {
-					a.mu.Unlock()
+					a.mu.RUnlock()
 					if !soft {
 						witnessError(error.Missing, "not granted")
 						respondError(error.Missing, "not granted")
 						return
 					}
 				} else {
-					a.grants[node] = slices.Delete(a.grants[node], slices.Index(a.grants[node], capability), slices.Index(a.grants[node], capability)+1)
+					grants := maps.Clone(a.grants)
+					grants[node] = slices.Clone(grants[node])
+					grants[node] = slices.Delete(grants[node], slices.Index(grants[node], capability), slices.Index(grants[node], capability)+1)
+					a.mu.RUnlock()
+					if !a.save(grants) {
+						respondError(error.RuntimeFailure, "unable to save permissions")
+						return
+					}
+					a.mu.Lock()
+					a.grants = grants
 					a.mu.Unlock()
 				}
 			}
@@ -394,10 +426,39 @@ func (a *Allowance) OnManifestWithdrawal(ctx manifest_event.IManifestWithdrawalC
 //
 //
 // private
-// helper
+// helpers
 //
 
 var index atomic.Int64
 func makeHandle() string {
 	return fmt.Sprintf("hyphae-%d", index.Add(1))
+}
+
+func (a *Allowance) load() bool {
+	body, _, ok := spore.StateRetrieve("permissions", "dev.sporeos.SPORE")
+	if !ok {
+		return false
+	}
+
+	grants := make(map[string][]string)
+	if err := yaml.Unmarshal([]byte(body), &grants); err != nil {
+		witness.Error(error.Malformed, error.Permission, "unable to parse permissions", out.Pair("err", err.Error()))
+		return false
+	}
+	if grants == nil {
+		grants = make(map[string][]string)
+	}
+	a.mu.Lock()
+	a.grants = grants
+	a.mu.Unlock()
+	return true
+}
+
+func (a *Allowance) save(grants map[string][]string) bool {
+	data, err := yaml.Marshal(grants)
+	if err != nil {
+		witness.Error(error.Malformed, error.Permission, "unable to serialize permissions", out.Pair("err", err.Error()))
+		return false
+	}
+	return spore.StatePersist("permissions", "dev.sporeos.SPORE", string(data))
 }

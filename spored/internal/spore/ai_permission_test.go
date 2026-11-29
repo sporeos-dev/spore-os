@@ -23,6 +23,31 @@ func (p *permissionCallProbe) OnSynchronizedRequest(ctx sync_event.ISynchronized
 	p.handle(ctx)
 }
 
+func TestIoConfirmPreservesActorAndRequester(t *testing.T) {
+	event.Init()
+	probe := &permissionCallProbe{
+		Base: base.New().SetName("io-confirm-test"),
+		handle: func(ctx sync_event.ISynchronizedRequestContext) {
+			if ctx.Origin() != "dev.sporeos.SPORE:example.caller" {
+				t.Errorf("origin = %q", ctx.Origin())
+			}
+			req, ok := cparser.ParseAndValidate(ctx.Message())
+			if !ok || req.Command != "io.confirm" {
+				t.Fatalf("unexpected request: %q", ctx.Message())
+			}
+			raw := fmt.Sprintf("~%s:%s ok yes", req.Handle, req.Command)
+			ctx.Respond(message_event.Response(raw, "example.caller", req.Handle, "dev.sporeos.SPORE"))
+		},
+	}
+	event.Subscribe(probe)
+	t.Cleanup(func() { event.Unsubscribe(probe) })
+
+	confirmed, ok := IoConfirm("example.caller", "Continue?", nil)
+	if !ok || !confirmed {
+		t.Fatalf("confirmation = %v, success = %v", confirmed, ok)
+	}
+}
+
 func TestPermissionCalls(t *testing.T) {
 	const node = `example.node "quoted"`
 	const capability = `example.cap\path`

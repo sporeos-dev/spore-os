@@ -124,7 +124,7 @@ type permissionFlowEndpoint struct {
 }
 
 func (p *permissionFlowEndpoint) Api() []string {
-	return []string{"source.read", "target.write", "dev.sporeos.shell.confirm"}
+	return []string{"source.read", "target.write", "caller.io.confirm", "dev.sporeos.shell.io.confirm"}
 }
 
 func (p *permissionFlowEndpoint) Ids() []string { return []string{"caller"} }
@@ -132,7 +132,7 @@ func (p *permissionFlowEndpoint) Ids() []string { return []string{"caller"} }
 func (p *permissionFlowEndpoint) OnRequest(ctx message_event.IRequestContext) {
 	p.calls <- ctx
 	flags := "ok"
-	if ctx.Command() == "dev.sporeos.shell.confirm" {
+	if ctx.Command() == "dev.sporeos.shell.io.confirm" || ctx.Command() == "caller.io.confirm" {
 		flags = "ok yes"
 	}
 	raw := fmt.Sprintf("~%s:%s %s", ctx.Handle(), ctx.Command(), flags)
@@ -144,10 +144,10 @@ func (p *permissionFlowEndpoint) OnResponse(ctx message_event.IResponseContext) 
 }
 
 func TestPermissionRequestWorksAcrossRoutes(t *testing.T) {
-	for _, route := range []string{"synchronized", "asynchronous", "pipe"} {
+	for _, route := range []string{"synchronized", "asynchronous", "pipe", "direct"} {
 		t.Run(route, func(t *testing.T) {
 			event.Init()
-			m := New()
+			m := newTestMycelium(t)
 			m.Open()
 			endpoint := &permissionFlowEndpoint{
 				Base: base.New(), calls: make(chan message_event.IRequestContext, 8),
@@ -160,13 +160,17 @@ func TestPermissionRequestWorksAcrossRoutes(t *testing.T) {
 			manifests := []*manifest.Manifest{
 				{ID: "source", Api: []manifest.Command{{Name: "read"}}},
 				{ID: "target", Api: []manifest.Command{{Name: "write"}}},
-				{ID: "dev.sporeos.shell", Api: []manifest.Command{{Name: "confirm"}}},
+				{ID: "caller", Roles: []string{"io"}, Api: []manifest.Command{{Name: "io.confirm"}}},
+				{ID: "dev.sporeos.shell", Roles: []string{"io"}, Api: []manifest.Command{{Name: "io.confirm"}}},
 				{ID: "dev.sporeos.SPORE", Trust: manifest.System, Api: []manifest.Command{{Name: "permission.request"}}},
 			}
 			for _, man := range manifests {
-				m.commands.OnManifestAnnouncement(manifest_event.New(man))
-				m.allowance.OnManifestAnnouncement(manifest_event.New(man))
+				event.Dispatch().ManifestAnnouncement.Notify(manifest_event.New(man))
 			}
+			setupPermissionGrant(t, m)
+			grantPermission(t, m, "dev.sporeos.shell.io.confirm")
+			grantPermission(t, m, "caller.io.confirm")
+			grantPermission(t, m, "dev.sporeos.SPORE.permission.request")
 
 			var response message_event.IResponseContext
 			if route == "pipe" {
@@ -183,6 +187,10 @@ func TestPermissionRequestWorksAcrossRoutes(t *testing.T) {
 				case <-time.After(3 * time.Second):
 					t.Fatal("request did not respond")
 				}
+			} else if route == "direct" {
+				request := sync_event.Request("dev.sporeos.SPORE.permission.request capability=source.read ~h", "caller")
+				m.OnSynchronizedRequest(request)
+				response = request.Response()
 			} else {
 				request := sync_event.Request("read request.permission ~h", "caller")
 				m.OnSynchronizedRequest(request)
@@ -191,10 +199,15 @@ func TestPermissionRequestWorksAcrossRoutes(t *testing.T) {
 			if response == nil || !strings.Contains(response.Message(), " ok") {
 				t.Fatalf("response = %v", response)
 			}
+			if route == "direct" && !strings.Contains(response.Message(), "permission.token=") {
+				t.Fatalf("direct request did not return a token: %q", response.Message())
+			}
 
-			want := []string{"dev.sporeos.shell.confirm", "source.read"}
-			if route == "pipe" {
-				want = append(want, "dev.sporeos.shell.confirm", "target.write")
+			want := []string{"dev.sporeos.shell.io.confirm", "source.read"}
+			if route == "direct" {
+				want = []string{"dev.sporeos.shell.io.confirm"}
+			} else if route == "pipe" {
+				want = append(want, "dev.sporeos.shell.io.confirm", "target.write")
 			}
 			for _, command := range want {
 				select {
@@ -202,7 +215,7 @@ func TestPermissionRequestWorksAcrossRoutes(t *testing.T) {
 					if call.Command() != command {
 						t.Fatalf("command = %q, want %q", call.Command(), command)
 					}
-					if command != "dev.sporeos.shell.confirm" {
+					if command != "dev.sporeos.shell.io.confirm" {
 						if call.Origin() != "caller" || strings.Contains(call.Message(), "request.permission") {
 							t.Fatalf("forwarded request = %q from %q", call.Message(), call.Origin())
 						}
@@ -212,9 +225,121 @@ func TestPermissionRequestWorksAcrossRoutes(t *testing.T) {
 							t.Fatalf("confirmation did not identify caller: %q", call.Message())
 						}
 					}
+
 				default:
 					t.Fatalf("missing call to %s", command)
 				}
+			}
+
+		})
+	}
+}
+
+func TestPermissionRequestDoesNotFallBackWithoutShell(t *testing.T) {
+	event.Init()
+	m := newTestMycelium(t)
+	m.Open()
+	t.Cleanup(m.Close)
+	endpoint := &permissionFlowEndpoint{
+		Base: base.New(), calls: make(chan message_event.IRequestContext, 1),
+		responses: make(chan message_event.IResponseContext, 1),
+	}
+	event.Subscribe(endpoint)
+	t.Cleanup(func() { event.Unsubscribe(endpoint) })
+
+	for _, man := range []*manifest.Manifest{
+		{ID: "source", Api: []manifest.Command{{Name: "read"}}},
+		{ID: "caller", Roles: []string{"io"}, Api: []manifest.Command{{Name: "io.confirm"}}},
+		{ID: "dev.sporeos.SPORE", Trust: manifest.System, Api: []manifest.Command{{Name: "permission.request"}}},
+	} {
+		event.Dispatch().ManifestAnnouncement.Notify(manifest_event.New(man))
+	}
+	setupPermissionGrant(t, m)
+	grantPermission(t, m, "caller.io.confirm")
+	grantPermission(t, m, "dev.sporeos.SPORE.permission.request")
+
+	req := sync_event.Request("read request.permission ~h", "caller")
+	m.OnSynchronizedRequest(req)
+	if req.Response() == nil || !strings.Contains(req.Response().Message(), "NotPermitted.Mycelium") {
+		t.Fatalf("response = %v, want permission denial", req.Response())
+	}
+	select {
+	case call := <-endpoint.calls:
+		t.Fatalf("permission request fell back to %s", call.Command())
+	default:
+	}
+}
+
+func TestPermissionRequestRequiresConfirmationPermission(t *testing.T) {
+	event.Init()
+	m := newTestMycelium(t)
+	m.Open()
+	t.Cleanup(m.Close)
+	endpoint := &permissionFlowEndpoint{
+		Base: base.New(), calls: make(chan message_event.IRequestContext, 1),
+		responses: make(chan message_event.IResponseContext, 1),
+	}
+	event.Subscribe(endpoint)
+	t.Cleanup(func() { event.Unsubscribe(endpoint) })
+
+	for _, man := range []*manifest.Manifest{
+		{ID: "source", Api: []manifest.Command{{Name: "read"}}},
+		{ID: "dev.sporeos.shell", Roles: []string{"io"}, Api: []manifest.Command{{Name: "io.confirm"}}},
+		{ID: "dev.sporeos.SPORE", Trust: manifest.System, Api: []manifest.Command{{Name: "permission.request"}}},
+	} {
+		event.Dispatch().ManifestAnnouncement.Notify(manifest_event.New(man))
+	}
+	setupPermissionGrant(t, m)
+	grantPermission(t, m, "dev.sporeos.SPORE.permission.request")
+
+	req := sync_event.Request("read request.permission ~h", "caller")
+	m.OnSynchronizedRequest(req)
+	if req.Response() == nil || !strings.Contains(req.Response().Message(), "NotPermitted.Mycelium") {
+		t.Fatalf("response = %v, want permission denial", req.Response())
+	}
+	select {
+	case call := <-endpoint.calls:
+		t.Fatalf("unauthorized confirmation was sent: %s", call.Command())
+	default:
+	}
+}
+
+func TestPermissionRequestRequiresPermissionForAPI(t *testing.T) {
+	for _, raw := range []string{
+		"read request.permission ~h",
+		"dev.sporeos.SPORE.permission.request capability=source.read ~h",
+	} {
+		t.Run(raw, func(t *testing.T) {
+			event.Init()
+			m := newTestMycelium(t)
+			m.Open()
+			t.Cleanup(m.Close)
+			endpoint := &permissionFlowEndpoint{
+				Base: base.New(), calls: make(chan message_event.IRequestContext, 1),
+				responses: make(chan message_event.IResponseContext, 1),
+			}
+			event.Subscribe(endpoint)
+			t.Cleanup(func() { event.Unsubscribe(endpoint) })
+
+			for _, man := range []*manifest.Manifest{
+				{ID: "source", Api: []manifest.Command{{Name: "read"}}},
+				{ID: "dev.sporeos.shell", Roles: []string{"io"}, Api: []manifest.Command{{Name: "io.confirm"}}},
+				{ID: "dev.sporeos.SPORE", Trust: manifest.System, Api: []manifest.Command{{Name: "permission.request"}}},
+			} {
+				event.Dispatch().ManifestAnnouncement.Notify(manifest_event.New(man))
+			}
+			setupPermissionGrant(t, m)
+			grantPermission(t, m, "dev.sporeos.shell.io.confirm")
+
+			req := sync_event.Request(raw, "caller")
+			m.OnSynchronizedRequest(req)
+			if req.Response() == nil || !strings.Contains(req.Response().Message(), "NotPermitted.Mycelium") {
+				t.Fatalf("response = %v, want permission denial", req.Response())
+			}
+			select {
+			case call := <-endpoint.calls:
+				t.Fatalf("unauthorized request was forwarded: %s", call.Command())
+			default:
 			}
 		})
 	}

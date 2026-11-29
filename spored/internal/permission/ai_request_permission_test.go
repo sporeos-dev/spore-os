@@ -44,7 +44,7 @@ func TestCanRequestsPermissionOnlyWithoutTokenArgument(t *testing.T) {
 			event.Subscribe(probe)
 			defer event.Unsubscribe(probe)
 
-			if New().Can("caller", "node.call", tt.raw) {
+			if newTestAllowance(t).Can("caller", "node.call", tt.raw) {
 				t.Fatal("permission should not be granted")
 			}
 			if probe.calls != tt.calls {
@@ -83,7 +83,7 @@ func (p *approvingPermissionRequestProbe) OnSynchronizedRequest(ctx sync_event.I
 
 func TestCanUnlocksDuringPermissionRequest(t *testing.T) {
 	event.Init()
-	a := New()
+	a := newTestAllowance(t)
 	probe := &approvingPermissionRequestProbe{Base: base.New(), t: t, allowance: a}
 	event.Subscribe(probe)
 	defer event.Unsubscribe(probe)

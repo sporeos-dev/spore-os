@@ -26,6 +26,7 @@ type Mycelium struct {
 	pending   *await.Pending
 	allowance *permission.Allowance
 	streams   *streamMap
+	io        *ioMap
 }
 
 func New() *Mycelium {
@@ -37,6 +38,7 @@ func New() *Mycelium {
 		pending:   await.New(error.Mycelium).WithTimeout(defaultTimeout),
 		allowance: permission.New(),
 		streams:   newStreamMap(),
+		io:        newIoMap(),
 	}
 }
 
@@ -45,17 +47,23 @@ func (m *Mycelium) Open() {
 	event.Subscribe(m.handles)
 	event.Subscribe(m.commands)
 	event.Subscribe(m.topics)
-	event.Subscribe(m.allowance)
+	m.allowance.Open()
 	event.Subscribe(m.streams)
+	event.Subscribe(m.io)
 }
 
 func (m *Mycelium) Close() {
 	event.Unsubscribe(m.handles)
 	event.Unsubscribe(m.commands)
 	event.Unsubscribe(m.topics)
-	event.Unsubscribe(m.allowance)
+	m.allowance.Close()
 	event.Unsubscribe(m.streams)
+	event.Unsubscribe(m.io)
 	event.Unsubscribe(m)
+}
+
+func (m *Mycelium) Load() bool {
+	return m.allowance.Load()
 }
 
 func (m *Mycelium) OnMessage(ctx message_event.IMessageContext) {
@@ -226,6 +234,7 @@ func (m *Mycelium) OnMessage(ctx message_event.IMessageContext) {
 
 	} else { // fallback to request
 
+		origin, requester, actor := deconstructOrigin(origin)
 		witness.Incoming(raw, origin)
 
 		handle, ok := extractHandleFromRequest(raw)
@@ -237,34 +246,54 @@ func (m *Mycelium) OnMessage(ctx message_event.IMessageContext) {
 
 		command, ok := extractCommandFromRequest(raw)
 		if !ok {
-			reserr := message_event.ResponseError(error.Malformed, error.Mycelium, "bad command", handle, "n/a", origin)
+			reserr := message_event.ResponseError(error.Malformed, error.Mycelium, "bad command", handle, "n/a", actor)
 			event.Dispatch().Response.Notify(reserr)
 			return
 		}
 
+		// handle io role special cases
+		if strings.HasPrefix(command, "io.") {
+			nodeHas, shellHas := m.io.Has(command, requester)
+			// first step, confirm to requester
+			if nodeHas {
+
+				fq := requester + "." + command
+				raw = strings.Replace(raw, command, fq, 1)
+				command = fq
+
+			// second step, confirm to shell
+			} else if shellHas {
+
+				fq := "dev.sporeos.shell." + command
+				raw = strings.Replace(raw, command, fq, 1)
+				command = fq
+			}
+
+			// otherwise continue through regular handling
+		}
+
 		if !ensureNoCast(raw) {
-			reserr := message_event.ResponseError(error.ReservedLanguage, error.Mycelium, "cast is hub-reserved", handle, command, origin)
+			reserr := message_event.ResponseError(error.ReservedLanguage, error.Mycelium, "cast is hub-reserved", handle, command, actor)
 			event.Dispatch().Response.Notify(reserr)
 			return
 		}
 
 		node, fqName, ok := m.commands.retrieveNodeAndFqName(command)
 		if !ok {
-			reserr := message_event.ResponseError(error.Missing, error.Mycelium, "unknown command", handle, command, origin)
+			reserr := message_event.ResponseError(error.Missing, error.Mycelium, "unknown command", handle, command, actor)
 			event.Dispatch().Response.Notify(reserr)
 			return
 		}
 
-		can := m.allowance.Can(origin, fqName, raw)
-		if !can {
-			reserr := message_event.ResponseError(error.NotPermitted, error.Mycelium, "not allowed", handle, command, origin)
+		if !m.allowance.Can(requester, fqName, raw) {
+			reserr := message_event.ResponseError(error.NotPermitted, error.Mycelium, "not allowed", handle, command, actor)
 			event.Dispatch().Response.Notify(reserr)
 			return
 		}
 
 		ok = m.handles.mapHandle(handle, origin, node)
 		if !ok {
-			reserr := message_event.ResponseError(error.Collision, error.Mycelium, "handle collision", handle, command, origin)
+			reserr := message_event.ResponseError(error.Collision, error.Mycelium, "handle collision", handle, command, actor)
 			event.Dispatch().Response.Notify(reserr)
 			return
 		}
@@ -300,58 +329,72 @@ func (m *Mycelium) OnSynchronizedRequest(ctx sync_event.ISynchronizedRequestCont
 
 	} else {
 
-		witness.Spore(raw, out.Pair("origin", ctx.Origin()))
+		origin, requester, actor := deconstructOrigin(ctx.Origin())
+		witness.Spore(raw, out.Pair("origin", origin))
 
 		handle, ok := extractHandleFromRequest(raw)
 		if !ok {
-			res := message_event.ResponseError(error.Malformed, error.Mycelium, "bad handle", "n/a", "n/a", ctx.Origin())
+			res := message_event.ResponseError(error.Malformed, error.Mycelium, "bad handle", "n/a", "n/a", actor)
 			ctx.Respond(res)
 			return
 		}
 
 		command, ok := extractCommandFromRequest(raw)
 		if !ok {
-			res := message_event.ResponseError(error.Malformed, error.Mycelium, "bad command", handle, "n/a", ctx.Origin())
+			res := message_event.ResponseError(error.Malformed, error.Mycelium, "bad command", handle, "n/a", actor)
 			ctx.Respond(res)
 			return
 		}
 
+		// handle io role special cases
+		if strings.HasPrefix(command, "io.") {
+			nodeHas, shellHas := m.io.Has(command, requester)
+			// first step, confirm to requester
+			if nodeHas {
+
+				fq := requester + "." + command
+				raw = strings.Replace(raw, command, fq, 1)
+				command = fq
+
+			// second step, confirm to shell
+			} else if shellHas {
+
+				fq := "dev.sporeos.shell." + command
+				raw = strings.Replace(raw, command, fq, 1)
+				command = fq
+			}
+
+			// otherwise continue through regular handling
+		}
+
 		if !ensureNoCast(raw) {
-			res := message_event.ResponseError(error.ReservedLanguage, error.Mycelium, "cast is hub-reserved", handle, command, ctx.Origin())
+			res := message_event.ResponseError(error.ReservedLanguage, error.Mycelium, "cast is hub-reserved", handle, command, actor)
 			ctx.Respond(res)
 			return
 		}
 
 		node, fqCmd, ok := m.commands.retrieveNodeAndFqName(command)
 		if !ok {
-			res := message_event.ResponseError(error.Missing, error.Mycelium, "unknown command", handle, command, ctx.Origin())
+			res := message_event.ResponseError(error.Missing, error.Mycelium, "unknown command", handle, command, actor)
 			ctx.Respond(res)
 			return
 		}
 
-		origin := ctx.Origin()
-		if actor, caller, delegated := strings.Cut(origin, ":"); delegated {
-			origin = caller
-			if actor == "dev.sporeos.SPORE" && fqCmd == "dev.sporeos.SPORE.permission.request" {
-				origin = actor
-			}
-		}
-		can := m.allowance.Can(origin, fqCmd, raw)
-		if !can {
-			res := message_event.ResponseError(error.NotPermitted, error.Mycelium, "not allowed", handle, command, ctx.Origin())
+		if !m.allowance.Can(requester, fqCmd, raw) {
+			res := message_event.ResponseError(error.NotPermitted, error.Mycelium, "not allowed", handle, command, actor)
 			ctx.Respond(res)
 			return
 		}
 
-		ok = m.handles.mapHandle(handle, ctx.Origin(), node)
+		ok = m.handles.mapHandle(handle, origin, node)
 		if !ok {
-			res := message_event.ResponseError(error.Collision, error.Mycelium, "handle collision", handle, command, ctx.Origin())
+			res := message_event.ResponseError(error.Collision, error.Mycelium, "handle collision", handle, command, actor)
 			ctx.Respond(res)
 			return
 		}
 
 		raw = message.RemoveFlag(raw, "request.permission")
-		request := message_event.Request(raw, ctx.Origin(), fqCmd, node, handle)
+		request := message_event.Request(raw, origin, fqCmd, node, handle)
 		ch := m.pending.Await(handle)
 		var timeout *time.Duration
 		timeoutModule := error.Mycelium
@@ -365,7 +408,7 @@ func (m *Mycelium) OnSynchronizedRequest(ctx sync_event.ISynchronizedRequestCont
 		response, ok := m.pending.WaitForTimeout(handle, ch, timeout)
 		if !ok {
 			m.handles.deleteHandle(handle)
-			res := message_event.ResponseError(error.Timeout, timeoutModule, "wait timed out", handle, command, ctx.Origin())
+			res := message_event.ResponseError(error.Timeout, timeoutModule, "wait timed out", handle, command, actor)
 			ctx.Respond(res)
 			return
 		}

@@ -219,7 +219,7 @@ func (p *Pool) OnRequest(ctx message_event.IRequestContext) {
 				return
 			}
 
-			ok = p.nodeInstall(path)
+			ok = p.nodeInstall(path, origin)
 			if !ok {
 				respondError(error.Generic, "installation failure")
 				return
@@ -249,7 +249,7 @@ func (p *Pool) OnRequest(ctx message_event.IRequestContext) {
 				return
 			}
 			
-			ok = p.nodeReinstall(node)
+			ok = p.nodeReinstall(node, origin)
 			if !ok {
 				witness.Error(error.Generic, error.NodePool, "reinstall failed")
 				respondError(error.Generic, "reinstall failed")
@@ -349,7 +349,7 @@ func (p *Pool) Api() []string {
 	}
 }
 
-func (p *Pool) nodeInstall(path string) bool {
+func (p *Pool) nodeInstall(path, origin string) bool {
 		var contents string
 		var checksum string
 		if file.IsReadable(path) {
@@ -406,6 +406,7 @@ func (p *Pool) nodeInstall(path string) bool {
 			return false
 		case manifest.Developer:
 			confirmed, ok := spore.IoConfirm(
+				origin,
 				"Are you sure you want to install this manifest with developer trust?",
 				[]string {
 					"Important",
@@ -432,6 +433,7 @@ func (p *Pool) nodeInstall(path string) bool {
 
 		for _, permission := range m.Permissions {
 			confirmed, ok := spore.IoConfirm(
+				origin,
 				"Allow node " + m.ID + " permission to " + permission.Name + "?",
 				permission.Reasons)
 			if !ok {
@@ -490,7 +492,7 @@ func (p *Pool) nodeUninstall(node string) bool {
 	return true
 }
 
-func (p *Pool) nodeReinstall(node string) bool {
+func (p *Pool) nodeReinstall(node, origin string) bool {
 	single, ok := p.findNode(node)
 	if !ok {
 		return false
@@ -506,7 +508,7 @@ func (p *Pool) nodeReinstall(node string) bool {
 		witness.Error(error.Missing, error.NodePool, "uninstall failed")
 		return false
 	}
-	return p.nodeInstall(m.Path)
+	return p.nodeInstall(m.Path, origin)
 }
 
 

@@ -8,7 +8,7 @@ import (
 )
 
 func TestCanConsumesOnlyMatchingToken(t *testing.T) {
-	a := New()
+	a := newTestAllowance(t)
 	now := time.Now()
 	a.tokens = []temporaryGrant{
 		{node: "caller", capability: "node.call", when: now, token: "first"},
@@ -36,7 +36,7 @@ func TestCanConsumesOnlyMatchingToken(t *testing.T) {
 }
 
 func TestCanRejectsExpiredTokenWithoutRemovingValidToken(t *testing.T) {
-	a := New()
+	a := newTestAllowance(t)
 	now := time.Now()
 	a.tokens = []temporaryGrant{
 		{node: "caller", capability: "node.call", when: now.Add(-30 * time.Second), token: "expired"},
@@ -52,7 +52,7 @@ func TestCanRejectsExpiredTokenWithoutRemovingValidToken(t *testing.T) {
 }
 
 func TestCanDoesNotConsumeTokenWhenAlreadyGranted(t *testing.T) {
-	a := New()
+	a := newTestAllowance(t)
 	a.grants["caller"] = []string{"node.call"}
 	a.tokens = []temporaryGrant{
 		{node: "caller", capability: "node.call", when: time.Now(), token: "valid"},
@@ -69,7 +69,7 @@ func TestCanDoesNotConsumeTokenWhenAlreadyGranted(t *testing.T) {
 }
 
 func TestCanConsumesTokenOnceConcurrently(t *testing.T) {
-	a := New()
+	a := newTestAllowance(t)
 	a.tokens = []temporaryGrant{
 		{node: "caller", capability: "node.call", when: time.Now(), token: "valid"},
 	}
@@ -98,7 +98,7 @@ func TestCanConsumesTokenOnceConcurrently(t *testing.T) {
 }
 
 func TestCanUsesFullyQualifiedRiskNames(t *testing.T) {
-	a := New()
+	a := newTestAllowance(t)
 	a.grants["caller"] = []string{"source.read", "other.read"}
 	source := &manifest.Manifest{
 		ID: "source", Api: []manifest.Command{{Name: "read", Risk: manifest.Protected}},

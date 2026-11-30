@@ -27,6 +27,7 @@ type Mycelium struct {
 	allowance *permission.Allowance
 	streams   *streamMap
 	io        *ioMap
+	raw       *rawMap
 }
 
 func New() *Mycelium {
@@ -39,6 +40,7 @@ func New() *Mycelium {
 		allowance: permission.New(),
 		streams:   newStreamMap(),
 		io:        newIoMap(),
+		raw:       newRawMap(),
 	}
 }
 
@@ -50,6 +52,7 @@ func (m *Mycelium) Open() {
 	m.allowance.Open()
 	event.Subscribe(m.streams)
 	event.Subscribe(m.io)
+	event.Subscribe(m.raw)
 }
 
 func (m *Mycelium) Close() {
@@ -59,6 +62,7 @@ func (m *Mycelium) Close() {
 	m.allowance.Close()
 	event.Unsubscribe(m.streams)
 	event.Unsubscribe(m.io)
+	event.Unsubscribe(m.raw)
 	event.Unsubscribe(m)
 }
 
@@ -73,20 +77,23 @@ func (m *Mycelium) OnMessage(ctx message_event.IMessageContext) {
 
 	// allows nodes to set themselves up in case they haven't yet
 	event.Dispatch().BeforeMessage.Notify()
+	
+	// check for raw
+	isRaw := m.raw.IsRaw(raw)
 
 	// pipe message
-	if len(splitPipe(raw)) > 1 {
+	if !isRaw && len(splitPipe(raw)) > 1 {
 		witness.Incoming(raw, origin)
 		m.startPipe(raw, origin)
 
 		// witnessing starts with witness
-	} else if strings.HasPrefix(raw, "witness ") { // witnessing starts with 'witness'
+	} else if !isRaw && strings.HasPrefix(raw, "witness ") { // witnessing starts with 'witness'
 
 		msg := strings.TrimPrefix(raw, "witness ")
 		witness.Node(msg, origin)
 
 		// publishing starts with publish
-	} else if strings.HasPrefix(raw, "publish") { // pub/sub starts with 'publish'
+	} else if !isRaw && strings.HasPrefix(raw, "publish") { // pub/sub starts with 'publish'
 
 		witness.Incoming(raw, origin)
 		if !ensureNoCast(raw) {
@@ -161,7 +168,7 @@ func (m *Mycelium) OnMessage(ctx message_event.IMessageContext) {
 					return
 				}
 			}
-			
+
 			stream := role_event.Stream(raw).WithSelected(dest)
 			event.Dispatch().Stream.Notify(stream)
 			return
@@ -237,6 +244,14 @@ func (m *Mycelium) OnMessage(ctx message_event.IMessageContext) {
 		origin, requester, actor := deconstructOrigin(origin)
 		witness.Incoming(raw, origin)
 
+		if isRaw {
+			rawReshaped, ok := shapeRawRequest(raw)
+			if !ok {
+				witness.Error(error.Malformed, error.Mycelium, "bad raw request handle")
+				return
+			}
+			raw = rawReshaped
+		}
 		handle, ok := extractHandleFromRequest(raw)
 		if !ok {
 			// no handle
@@ -261,7 +276,7 @@ func (m *Mycelium) OnMessage(ctx message_event.IMessageContext) {
 				raw = strings.Replace(raw, command, fq, 1)
 				command = fq
 
-			// second step, confirm to shell
+				// second step, confirm to shell
 			} else if shellHas {
 
 				fq := "dev.sporeos.shell." + command
@@ -283,6 +298,9 @@ func (m *Mycelium) OnMessage(ctx message_event.IMessageContext) {
 			reserr := message_event.ResponseError(error.Missing, error.Mycelium, "unknown command", handle, command, actor)
 			event.Dispatch().Response.Notify(reserr)
 			return
+		}
+		if isRaw {
+			raw = fqName + raw[len(command):]
 		}
 
 		if !m.allowance.Can(requester, fqName, raw) {
@@ -306,18 +324,19 @@ func (m *Mycelium) OnMessage(ctx message_event.IMessageContext) {
 
 func (m *Mycelium) OnSynchronizedRequest(ctx sync_event.ISynchronizedRequestContext) {
 	raw := ctx.Message()
+	isRaw := m.raw.IsRaw(raw)
 
-	if len(splitPipe(raw)) > 1 {
+	if !isRaw && len(splitPipe(raw)) > 1 {
 
 		res := message_event.ResponseError(error.NotApplicable, error.Mycelium, "pipe does not support synchronized requests", "n/a", "n/a", "n/a")
 		ctx.Respond(res)
 
-	} else if strings.HasPrefix(raw, "witness") {
+	} else if !isRaw && strings.HasPrefix(raw, "witness") {
 
 		res := message_event.ResponseError(error.NotApplicable, error.Mycelium, "witness does not support synchronized requests", "n/a", "n/a", "n/a")
 		ctx.Respond(res)
 
-	} else if strings.HasPrefix(raw, "publish") {
+	} else if !isRaw && strings.HasPrefix(raw, "publish") {
 
 		res := message_event.ResponseError(error.NotApplicable, error.Mycelium, "publish does not support synchronized requests", "n/a", "n/a", "n/a")
 		ctx.Respond(res)
@@ -332,6 +351,15 @@ func (m *Mycelium) OnSynchronizedRequest(ctx sync_event.ISynchronizedRequestCont
 		origin, requester, actor := deconstructOrigin(ctx.Origin())
 		witness.Spore(raw, out.Pair("origin", origin))
 
+		if isRaw {
+			rawReshaped, ok := shapeRawRequest(raw)
+			if !ok {
+				res := message_event.ResponseError(error.Malformed, error.Mycelium, "bad raw request handle", "n/a", "n/a", actor)
+				ctx.Respond(res)
+				return
+			}
+			raw = rawReshaped
+		}
 		handle, ok := extractHandleFromRequest(raw)
 		if !ok {
 			res := message_event.ResponseError(error.Malformed, error.Mycelium, "bad handle", "n/a", "n/a", actor)
@@ -356,7 +384,7 @@ func (m *Mycelium) OnSynchronizedRequest(ctx sync_event.ISynchronizedRequestCont
 				raw = strings.Replace(raw, command, fq, 1)
 				command = fq
 
-			// second step, confirm to shell
+				// second step, confirm to shell
 			} else if shellHas {
 
 				fq := "dev.sporeos.shell." + command
@@ -378,6 +406,9 @@ func (m *Mycelium) OnSynchronizedRequest(ctx sync_event.ISynchronizedRequestCont
 			res := message_event.ResponseError(error.Missing, error.Mycelium, "unknown command", handle, command, actor)
 			ctx.Respond(res)
 			return
+		}
+		if isRaw {
+			raw = fqCmd + raw[len(command):]
 		}
 
 		if !m.allowance.Can(requester, fqCmd, raw) {

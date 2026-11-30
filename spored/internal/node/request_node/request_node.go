@@ -2,6 +2,7 @@ package request_node
 
 import (
 	"fmt"
+	"slices"
 	"spored/internal/base"
 	"spored/internal/event"
 	message_event "spored/internal/event/message"
@@ -16,6 +17,7 @@ import (
 )
 
 var _ message_event.IRequestHandler = (*RequestHandler)(nil)
+
 const pendingTimeout = time.Second * 5
 
 type iwriter interface {
@@ -24,18 +26,18 @@ type iwriter interface {
 
 type RequestHandler struct {
 	*base.Base
-	mu sync.RWMutex
+	mu       sync.RWMutex
 	manifest *manifest.Manifest
-	writer iwriter
-	api []string
+	writer   iwriter
+	api      []string
 
 	pending *await.Pending
 }
 
 func New() *RequestHandler {
 	return &RequestHandler{
-		Base: base.New().SetName("request-handler"),
-		api: []string{},
+		Base:    base.New().SetName("request-handler"),
+		api:     []string{},
 		pending: await.New(error.Node).WithTimeout(pendingTimeout),
 	}
 }
@@ -47,6 +49,9 @@ func (r *RequestHandler) Open(manifest *manifest.Manifest) {
 	r.manifest = manifest
 	r.Base.SetId(manifest.ID)
 
+	if slices.Contains(manifest.Roles, "raw") {
+		r.api = append(r.api, manifest.ID)
+	}
 	for _, command := range r.manifest.Api {
 		fqName := r.manifest.ID + "." + command.Name
 		r.api = append(r.api, fqName)

@@ -78,21 +78,18 @@ func (c *commandMap) OnManifestAnnouncement(ctx manifest_event.IManifestAnnounce
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
+	if slices.Contains(ctx.Manifest().Roles, "raw") {
+		c.register(ctx.Manifest().ID, ctx.Manifest().ID, nil)
+	}
 	for _, cmd := range ctx.Manifest().Api {
 		fqName := ctx.Manifest().ID + "." + cmd.Name
-		for _, abbr := range commandAbbreviations(fqName) {
-			if !slices.Contains(c.abbreviations[abbr], fqName) {
-				c.abbreviations[abbr] = append(c.abbreviations[abbr], fqName)
-			}
-		}
-		c.commands[fqName] = ctx.Manifest().ID
 		inputs := make(map[string]struct{})
 		if cmd.Inputs != nil {
 			for _, input := range *cmd.Inputs {
 				inputs[input.Name] = struct{}{}
 			}
 		}
-		c.inputs[fqName] = inputs
+		c.register(fqName, ctx.Manifest().ID, inputs)
 	}
 }
 
@@ -101,24 +98,12 @@ func (c *commandMap) OnManifestWithdrawal(ctx manifest_event.IManifestWithdrawal
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
+	if slices.Contains(ctx.Manifest().Roles, "raw") {
+		c.withdraw(ctx.Manifest().ID, ctx.Manifest().ID)
+	}
 	for _, cmd := range ctx.Manifest().Api {
 		fqName := ctx.Manifest().ID + "." + cmd.Name
-		node, ok := c.commands[fqName]
-		if !ok || node != ctx.Manifest().ID {
-			continue
-		}
-		delete(c.commands, fqName)
-		delete(c.inputs, fqName)
-		for _, abbr := range commandAbbreviations(fqName) {
-			remaining := slices.DeleteFunc(c.abbreviations[abbr], func(candidate string) bool {
-				return candidate == fqName
-			})
-			if len(remaining) == 0 {
-				delete(c.abbreviations, abbr)
-			} else {
-				c.abbreviations[abbr] = remaining
-			}
-		}
+		c.withdraw(fqName, ctx.Manifest().ID)
 	}
 }
 
@@ -127,6 +112,34 @@ func (c *commandMap) OnManifestWithdrawal(ctx manifest_event.IManifestWithdrawal
 // private
 // helpers
 //
+
+func (c *commandMap) register(name, node string, inputs map[string]struct{}) {
+	for _, abbr := range commandAbbreviations(name) {
+		if !slices.Contains(c.abbreviations[abbr], name) {
+			c.abbreviations[abbr] = append(c.abbreviations[abbr], name)
+		}
+	}
+	c.commands[name] = node
+	c.inputs[name] = inputs
+}
+
+func (c *commandMap) withdraw(name, node string) {
+	if c.commands[name] != node {
+		return
+	}
+	delete(c.commands, name)
+	delete(c.inputs, name)
+	for _, abbr := range commandAbbreviations(name) {
+		remaining := slices.DeleteFunc(c.abbreviations[abbr], func(candidate string) bool {
+			return candidate == name
+		})
+		if len(remaining) == 0 {
+			delete(c.abbreviations, abbr)
+		} else {
+			c.abbreviations[abbr] = remaining
+		}
+	}
+}
 
 func commandAbbreviations(fqName string) []string {
 	parts := strings.Split(fqName, ".")

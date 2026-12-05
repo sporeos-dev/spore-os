@@ -77,7 +77,7 @@ func (m *Mycelium) OnMessage(ctx message_event.IMessageContext) {
 
 	// allows nodes to set themselves up in case they haven't yet
 	event.Dispatch().BeforeMessage.Notify()
-	
+
 	// check for raw
 	isRaw := m.raw.IsRaw(raw)
 
@@ -247,7 +247,6 @@ func (m *Mycelium) OnMessage(ctx message_event.IMessageContext) {
 		if isRaw {
 			rawReshaped, ok := shapeRawRequest(raw)
 			if !ok {
-				witness.Error(error.Malformed, error.Mycelium, "bad raw request handle")
 				return
 			}
 			raw = rawReshaped
@@ -354,7 +353,7 @@ func (m *Mycelium) OnSynchronizedRequest(ctx sync_event.ISynchronizedRequestCont
 		if isRaw {
 			rawReshaped, ok := shapeRawRequest(raw)
 			if !ok {
-				res := message_event.ResponseError(error.Malformed, error.Mycelium, "bad raw request handle", "n/a", "n/a", actor)
+				res := message_event.ResponseError(error.Malformed, error.Mycelium, "bad raw request", "n/a", "n/a", actor)
 				ctx.Respond(res)
 				return
 			}

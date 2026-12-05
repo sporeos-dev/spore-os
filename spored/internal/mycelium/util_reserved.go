@@ -1,10 +1,12 @@
 package mycelium
 
 import (
+	"iter"
 	"spored/internal/cparser"
 	"spored/internal/utilities/error"
 	"spored/internal/utilities/out"
 	"spored/internal/witness"
+	"strings"
 	"unicode"
 	"unicode/utf8"
 )
@@ -25,55 +27,62 @@ func ensureNoReservedArgument(raw, key string) bool {
 }
 
 func hasReservedArgument(raw, reserved string) bool {
-	for i := 0; i < len(raw); {
-		r, size := utf8.DecodeRuneInString(raw[i:])
-		if unicode.IsSpace(r) {
-			i += size
-			continue
-		}
-
-		start := i
-		valueStart := -1
-		var quote rune
-		var delimiters []rune
-		for i < len(raw) {
-			r, size = utf8.DecodeRuneInString(raw[i:])
-			if quote != 0 {
-				if quote == '"' && r == '\\' && i+size < len(raw) {
-					_, nextSize := utf8.DecodeRuneInString(raw[i+size:])
-					i += size + nextSize
-					continue
-				}
-				if r == quote {
-					quote = 0
-				}
-				i += size
-				continue
-			}
-			if len(delimiters) == 0 && unicode.IsSpace(r) {
-				break
-			}
-			switch r {
-			case '"', '\'':
-				quote = r
-			case '[':
-				delimiters = append(delimiters, ']')
-			case '{':
-				delimiters = append(delimiters, '}')
-			case ']', '}':
-				if len(delimiters) > 0 && delimiters[len(delimiters)-1] == r {
-					delimiters = delimiters[:len(delimiters)-1]
-				}
-			case '=':
-				if len(delimiters) == 0 && valueStart < 0 {
-					if raw[start:i] == reserved {
-						return true
-					}
-					valueStart = i + size
-				}
-			}
-			i += size
+	prefix := reserved + "="
+	for start, end := range topLevelTokens(raw) {
+		if strings.HasPrefix(raw[start:end], prefix) {
+			return true
 		}
 	}
 	return false
+}
+
+// topLevelTokens yields byte ranges without splitting quoted or grouped text.
+func topLevelTokens(raw string) iter.Seq2[int, int] {
+	return func(yield func(int, int) bool) {
+		for i := 0; i < len(raw); {
+			r, size := utf8.DecodeRuneInString(raw[i:])
+			if unicode.IsSpace(r) {
+				i += size
+				continue
+			}
+
+			start := i
+			var quote rune
+			var delimiters []rune
+			for i < len(raw) {
+				r, size = utf8.DecodeRuneInString(raw[i:])
+				if quote != 0 {
+					if quote == '"' && r == '\\' && i+size < len(raw) {
+						_, nextSize := utf8.DecodeRuneInString(raw[i+size:])
+						i += size + nextSize
+						continue
+					}
+					if r == quote {
+						quote = 0
+					}
+					i += size
+					continue
+				}
+				if len(delimiters) == 0 && unicode.IsSpace(r) {
+					break
+				}
+				switch r {
+				case '"', '\'':
+					quote = r
+				case '[':
+					delimiters = append(delimiters, ']')
+				case '{':
+					delimiters = append(delimiters, '}')
+				case ']', '}':
+					if len(delimiters) > 0 && delimiters[len(delimiters)-1] == r {
+						delimiters = delimiters[:len(delimiters)-1]
+					}
+				}
+				i += size
+			}
+			if !yield(start, i) {
+				return
+			}
+		}
+	}
 }

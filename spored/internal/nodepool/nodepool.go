@@ -7,6 +7,7 @@ import (
 	"bufio"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net"
 	"os"
 	"os/exec"
@@ -18,6 +19,7 @@ import (
 	registry_event "spored/internal/event/registry"
 	"spored/internal/hyphae"
 	"spored/internal/manifest"
+	"spored/internal/manifestloader"
 	"spored/internal/node"
 	"spored/internal/pal"
 	reg_el "spored/internal/registry/element"
@@ -105,8 +107,9 @@ func (p *Pool) HandleConnection(conn net.Conn) {
 	}
 
 	p.mu.RLock()
-	defer p.mu.RUnlock()
 	node, ok := p.nodes[nodeid]
+	p.mu.RUnlock()
+	
 	if !ok {
 		witness.Error(error.HandshakeDenial, error.Node, "node not installed", out.Pair("node", nodeid))
 		writer.WriteString("FAIL node not installed\n")
@@ -176,6 +179,22 @@ func (p *Pool) OnNodeConnection(id string) {
 	if p.pending.Has(id) {
 		response := message_event.Response("connected", "dev.sporeos.SPORE", id, "dev.sporeos.SPORE")
 		p.pending.Receive(response)
+	}
+	
+	if id == "dev.sporeos.HYPHAE" {
+
+		p.mu.RLock()
+		nodes := maps.Clone(p.nodes)
+		p.mu.RUnlock()
+
+		for _, s := range nodes {
+			man := s.Manifest()
+			if man.Status.Get() == status.RequiresUserSpace {
+				if manifestloader.Load(man) {
+					man.Verify()
+				}
+			}
+		}
 	}
 }
 

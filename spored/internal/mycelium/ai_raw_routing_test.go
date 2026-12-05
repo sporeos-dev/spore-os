@@ -70,12 +70,14 @@ func TestRawRequestShapesBodyAndUsesNormalRouting(t *testing.T) {
 	m.allowance.OnManifestAnnouncement(manifest_event.New(&manifest.Manifest{
 		ID: "caller", Trust: manifest.System,
 	}))
-	body := `status | grep "a=b" cast=spoof request.permission permission.token=fake ~literal \path`
-	m.OnMessage(message_event.Raw("alias "+body+" ~h1", "caller"))
+	tail := `| grep "a=b ~literal cwd=/literal" cast=spoof request.permission permission.token=fake \path`
+	body := "status " + tail
+	m.OnMessage(message_event.Raw(`alias status cwd="/Work/shared repo" ~h1 `+tail, "caller"))
 	call := rawCall(t, endpoint)
 	parsed, ok := cparser.ParseAndValidate(call.Message())
 	if !ok || call.Command() != "dev.sporeos.foundry.alias" || call.Node() != "dev.sporeos.foundry.alias" ||
-		call.Handle() != "h1" || parsed.Args["raw"] != body || len(parsed.Args) != 1 ||
+		call.Handle() != "h1" || parsed.Args["raw"] != body || parsed.Args["cwd"] != "/Work/shared repo" ||
+		len(parsed.Args) != 2 ||
 		call.Cast() != "caller" {
 		t.Fatalf("raw call = %#v, parsed = %#v", call, parsed)
 	}
@@ -87,6 +89,39 @@ func TestRawRequestShapesBodyAndUsesNormalRouting(t *testing.T) {
 		}
 	default:
 		t.Fatal("raw response was not delivered")
+	}
+}
+
+func TestShapeRawRequestMetadata(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		wire   string
+		raw    string
+		handle string
+		cwd    string
+	}{
+		{"handle before payload, cwd after", `alias ~h1 quick cwd="/Work/a \"quoted\" \\folder"`, "quick", "h1", `/Work/a "quoted" \folder`},
+		{"cwd before payload, handle in the middle", "alias cwd='/Work/shared repo' quick ~h1  extra", "quick  extra", "h1", "/Work/shared repo"},
+		{"duplicates", `alias cwd=/first ~first quick ~second cwd=/last`, "quick", "first", "/last"},
+		{"quoted and nested text stays raw", `alias quick "~literal cwd=/literal" [~hidden {cwd=/hidden}] mycwd="/literal" ~h1`, `quick "~literal cwd=/literal" [~hidden {cwd=/hidden}] mycwd="/literal"`, "h1", ""},
+		{"empty payload", `alias cwd="/Work/shared repo" ~h1`, "", "h1", "/Work/shared repo"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			shaped, ok := shapeRawRequest(tt.wire)
+			if !ok {
+				t.Fatalf("failed to shape %q", tt.wire)
+			}
+			parsed, ok := cparser.ParseAndValidate(shaped)
+			if !ok || parsed.Handle != tt.handle {
+				t.Fatalf("handle in %q = %q, want %q", shaped, parsed.Handle, tt.handle)
+			}
+			if raw, hasRaw := parsed.Args["raw"]; !hasRaw || raw != tt.raw {
+				t.Fatalf("raw in %q = %q, want %q", shaped, raw, tt.raw)
+			}
+			if cwd, hasCwd := parsed.Args["cwd"]; hasCwd != (tt.cwd != "") || cwd != tt.cwd {
+				t.Fatalf("cwd in %q = %q, want %q", shaped, cwd, tt.cwd)
+			}
+		})
 	}
 }
 
@@ -109,13 +144,13 @@ func TestRawRequestUsesNormalPermission(t *testing.T) {
 
 	setupPermissionGrant(t, m)
 	grantPermission(t, m, "dev.sporeos.foundry.alias")
-	req := sync_event.Request("alias quick ~h2", "caller")
+	req := sync_event.Request("alias ~h2 quick cwd=/Work", "caller")
 	m.OnSynchronizedRequest(req)
 	if req.Response() == nil || !strings.Contains(req.Response().Message(), " ok") {
 		t.Fatalf("granted raw response = %v", req.Response())
 	}
 	call := rawCall(t, endpoint)
-	if call.Message() != `dev.sporeos.foundry.alias raw="quick" ~h2` {
+	if call.Message() != `dev.sporeos.foundry.alias raw="quick" cwd=/Work ~h2` {
 		t.Fatalf("shaped request = %q", call.Message())
 	}
 }
@@ -147,9 +182,9 @@ func TestRawAddressWithdrawalAndCollision(t *testing.T) {
 	}
 }
 
-func TestRawRequestRejectsMissingTrailingHandle(t *testing.T) {
+func TestRawRequestRejectsMissingHandle(t *testing.T) {
 	m, endpoint := setupRawTest(t)
-	req := sync_event.Request("alias quick | grep fine", "caller")
+	req := sync_event.Request(`alias quick | grep "~quoted"`, "caller")
 	m.OnSynchronizedRequest(req)
 	if req.Response() == nil || !strings.Contains(req.Response().Message(), "Malformed.Mycelium") {
 		t.Fatalf("missing handle response = %v", req.Response())

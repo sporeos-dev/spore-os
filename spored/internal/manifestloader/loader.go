@@ -29,6 +29,7 @@ func Load(m *manifest.Manifest) bool {
 		var ok bool
 		contents, ok = hyphae.ManifestRead(m.Path)
 		if !ok {
+			m.Verify()
 			witness.Error(error.RuntimeFailure, error.Manifest, "user-space read failed", out.Pair("path", m.Path))
 			return false
 		}

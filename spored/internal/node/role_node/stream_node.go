@@ -17,7 +17,7 @@ type iwriter interface {
 
 type StreamHandler struct {
 	*base.Base
-	mu sync.RWMutex
+	mu     sync.RWMutex
 	writer iwriter
 }
 
@@ -54,7 +54,7 @@ func (s *StreamHandler) OnStream(ctx role_event.IStreamContext) {
 	sel := ctx.Selected()
 	if sel != "" && sel != s.Id() {
 		return
-	} 
+	}
 
 	s.mu.RLock()
 	defer s.mu.RUnlock()

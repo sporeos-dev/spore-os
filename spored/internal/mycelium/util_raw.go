@@ -9,7 +9,7 @@ import (
 	"unicode"
 )
 
-var rawCwdField = regexp.MustCompile(`^cwd=(?:"(?:[^"\\\r\n\x00]|\\[^\r\n\x00])*"|'[^'\r\n\x00]*'|[^"'\[\]{}\s\x00]+)$`)
+var requestCwdField = regexp.MustCompile(`^cwd=(?:"(?:[^"\\\r\n\x00]|\\[^\r\n\x00])*"|'[^'\r\n\x00]*'|[^"'\[\]{}\s\x00]+)$`)
 
 func shapeRawRequest(raw string) (string, bool) {
 	raw = strings.TrimLeftFunc(raw, unicode.IsSpace)
@@ -19,39 +19,49 @@ func shapeRawRequest(raw string) (string, bool) {
 		return "", false
 	}
 
-	payload := raw[addressEnd:]
-	var handle, cwd string
-	var body strings.Builder
+	body, handle, cwdField, ok := splitRequestText(raw[addressEnd:], "raw")
+	if !ok {
+		return "", false
+	}
+	shaped := raw[:addressEnd] + " " + out.Pair("raw", body).String()
+	if cwdField != "" {
+		shaped += " " + cwdField
+	}
+	return shaped + " ~" + handle, true
+}
+
+func splitRequestText(payload, kind string) (body, handle, cwdField string, ok bool) {
+	var text strings.Builder
 	keep, previousEnd := 0, 0
 	for start, end := range topLevelTokens(payload) {
 		token := payload[start:end]
 		switch {
 		case strings.HasPrefix(token, "~") && len(token) > 1:
 			if strings.ContainsAny(token, ":=\"'[]{}\x00") || strings.ContainsFunc(token, unicode.IsSpace) {
-				witness.Error(error.Malformed, error.Mycelium, "bad raw request handle")
-				return "", false
+				witness.Error(error.Malformed, error.Mycelium, "bad "+kind+" request handle")
+				return "", "", "", false
 			}
 			if handle == "" {
-				handle = token
+				handle = token[1:]
 			}
 		case strings.HasPrefix(token, "cwd="):
-			if !rawCwdField.MatchString(token) {
-				witness.Error(error.Malformed, error.Mycelium, "bad raw request cwd")
-				return "", false
+			if !requestCwdField.MatchString(token) {
+				witness.Error(error.Malformed, error.Mycelium, "bad "+kind+" request cwd")
+				return "", "", "", false
 			}
-			cwd = " " + token
+			cwdField = token
 		default:
 			previousEnd = end
 			continue
 		}
 		// Drop the separator before metadata, keeping spacing within the raw text.
-		body.WriteString(payload[keep:previousEnd])
+		text.WriteString(payload[keep:previousEnd])
 		keep, previousEnd = end, end
 	}
 	if handle == "" {
-		witness.Error(error.Malformed, error.Mycelium, "missing raw request handle")
-		return "", false
+		witness.Error(error.Malformed, error.Mycelium, "missing "+kind+" request handle")
+		return "", "", "", false
 	}
-	body.WriteString(payload[keep:])
-	return raw[:addressEnd] + " " + out.Pair("raw", strings.TrimSpace(body.String())).String() + cwd + " " + handle, true
+	text.WriteString(payload[keep:])
+	return strings.TrimSpace(text.String()), handle, cwdField, true
 }

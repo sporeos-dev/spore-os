@@ -3,6 +3,7 @@ package event
 import (
 	"spored/internal/base"
 	app_event "spored/internal/event/app"
+	hint_event "spored/internal/event/hint"
 	manifest_event "spored/internal/event/manifest"
 	message_event "spored/internal/event/message"
 	node_event "spored/internal/event/node"
@@ -13,26 +14,27 @@ import (
 )
 
 type Dispatcher struct {
-	AppEntry *EmptyEvent[app_event.IAppEntryHandler]
-	AppExit *EmptyEvent[app_event.IAppExitHandler]
-	BeforeMessage *EmptyEvent[message_event.IBeforeMessageHandler]
-	Broadcast *ComplexEvent[message_event.IBroadcastHandler, message_event.IBroadcastContext]
-	ManifestAnnouncement *SimpleEvent[manifest_event.IManifestAnnouncementHandler, manifest_event.IManifestAnnouncementContext]
-	ManifestWithdrawal *SimpleEvent[manifest_event.IManifestWithdrawalHandler, manifest_event.IManifestWithdrawalContext]
-	Message *SimpleEvent[message_event.IMessageHandler, message_event.IMessageContext]
-	NodeConnection *IdentityEvent[node_event.INodeConnectionHandler]
+	AppEntry              *EmptyEvent[app_event.IAppEntryHandler]
+	AppExit               *EmptyEvent[app_event.IAppExitHandler]
+	BeforeMessage         *EmptyEvent[message_event.IBeforeMessageHandler]
+	Broadcast             *ComplexEvent[message_event.IBroadcastHandler, message_event.IBroadcastContext]
+	Hint                  *SimpleEvent[hint_event.IHintHandler, hint_event.IHintContext]
+	ManifestAnnouncement  *SimpleEvent[manifest_event.IManifestAnnouncementHandler, manifest_event.IManifestAnnouncementContext]
+	ManifestWithdrawal    *SimpleEvent[manifest_event.IManifestWithdrawalHandler, manifest_event.IManifestWithdrawalContext]
+	Message               *SimpleEvent[message_event.IMessageHandler, message_event.IMessageContext]
+	NodeConnection        *IdentityEvent[node_event.INodeConnectionHandler]
 	NodeConnectionFailure *IdentityEvent[node_event.INodeConnectionFailureHandler]
-	NodeDisconnection *IdentityEvent[node_event.INodeDisconnectionHandler]
-	NodeInstallation *SimpleEvent[node_event.INodeInstallationHandler, node_event.INodeInstallationContext]
-	NodeReady *IdentityEvent[node_event.INodeReadyHandler]
-	NodeUninstallation *IdentityEvent[node_event.INodeUninstallationHandler]
-	RegistryAnnouncement *SimpleEvent[registry_event.IRegistryAnnouncementHandler, registry_event.IRegistryContext]
-	RegistryWithdrawal *SimpleEvent[registry_event.IRegistryWithdrawalHandler, registry_event.IRegistryContext]
-	Request *ComplexEvent[message_event.IRequestHandler, message_event.IRequestContext]
-	Response *ComplexEvent[message_event.IResponseHandler, message_event.IResponseContext]
-	Stream *SimpleEvent[role_event.IStreamHandler, role_event.IStreamContext]
-	SynchronizedRequest *SimpleEvent[sync_event.ISynchronizedRequestHandler, sync_event.ISynchronizedRequestContext]
-	Witness *SimpleEvent[witness_event.IWitnessHandler, witness_event.IWitnessContext]
+	NodeDisconnection     *IdentityEvent[node_event.INodeDisconnectionHandler]
+	NodeInstallation      *SimpleEvent[node_event.INodeInstallationHandler, node_event.INodeInstallationContext]
+	NodeReady             *IdentityEvent[node_event.INodeReadyHandler]
+	NodeUninstallation    *IdentityEvent[node_event.INodeUninstallationHandler]
+	RegistryAnnouncement  *SimpleEvent[registry_event.IRegistryAnnouncementHandler, registry_event.IRegistryContext]
+	RegistryWithdrawal    *SimpleEvent[registry_event.IRegistryWithdrawalHandler, registry_event.IRegistryContext]
+	Request               *ComplexEvent[message_event.IRequestHandler, message_event.IRequestContext]
+	Response              *ComplexEvent[message_event.IResponseHandler, message_event.IResponseContext]
+	Stream                *SimpleEvent[role_event.IStreamHandler, role_event.IStreamContext]
+	SynchronizedRequest   *SimpleEvent[sync_event.ISynchronizedRequestHandler, sync_event.ISynchronizedRequestContext]
+	Witness               *SimpleEvent[witness_event.IWitnessHandler, witness_event.IWitnessContext]
 }
 
 func New() *Dispatcher {
@@ -61,6 +63,11 @@ func New() *Dispatcher {
 			},
 			func(ctx message_event.IBroadcastContext) string {
 				return ctx.Destination()
+			},
+		),
+		Hint: Simple(
+			func(sub hint_event.IHintHandler, ctx hint_event.IHintContext) {
+				sub.OnHint(ctx)
 			},
 		),
 		ManifestAnnouncement: Simple(
@@ -151,7 +158,7 @@ func New() *Dispatcher {
 			},
 		),
 		Witness: Simple(
-			func(sub witness_event.IWitnessHandler, ctx witness_event.IWitnessContext) { 
+			func(sub witness_event.IWitnessHandler, ctx witness_event.IWitnessContext) {
 				sub.OnWitness(ctx)
 			},
 		),
@@ -163,6 +170,7 @@ func (d *Dispatcher) Sub(base base.IBase) {
 	d.AppExit.Sub(base)
 	d.BeforeMessage.Sub(base)
 	d.Broadcast.Sub(base)
+	d.Hint.Sub(base)
 	d.ManifestAnnouncement.Sub(base)
 	d.ManifestWithdrawal.Sub(base)
 	d.Message.Sub(base)
@@ -186,6 +194,7 @@ func (d *Dispatcher) Unsub(base base.IBase) {
 	d.AppExit.Unsub(base)
 	d.BeforeMessage.Unsub(base)
 	d.Broadcast.Unsub(base)
+	d.Hint.Unsub(base)
 	d.ManifestAnnouncement.Unsub(base)
 	d.ManifestWithdrawal.Unsub(base)
 	d.Message.Unsub(base)

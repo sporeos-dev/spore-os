@@ -28,6 +28,7 @@ type Mycelium struct {
 	streams   *streamMap
 	io        *ioMap
 	raw       *rawMap
+	hints     *hintMap
 }
 
 func New() *Mycelium {
@@ -41,6 +42,7 @@ func New() *Mycelium {
 		streams:   newStreamMap(),
 		io:        newIoMap(),
 		raw:       newRawMap(),
+		hints:     newHintMap(),
 	}
 }
 
@@ -53,6 +55,7 @@ func (m *Mycelium) Open() {
 	event.Subscribe(m.streams)
 	event.Subscribe(m.io)
 	event.Subscribe(m.raw)
+	event.Subscribe(m.hints)
 }
 
 func (m *Mycelium) Close() {
@@ -63,6 +66,7 @@ func (m *Mycelium) Close() {
 	event.Unsubscribe(m.streams)
 	event.Unsubscribe(m.io)
 	event.Unsubscribe(m.raw)
+	event.Unsubscribe(m.hints)
 	event.Unsubscribe(m)
 }
 
@@ -81,8 +85,17 @@ func (m *Mycelium) OnMessage(ctx message_event.IMessageContext) {
 	// check for raw
 	isRaw := m.raw.IsRaw(raw)
 
-	// pipe message
-	if !isRaw && len(splitPipe(raw)) > 1 {
+	// hint
+	if strings.HasPrefix(raw, "?") {
+
+		response := m.handleHint(raw, origin)
+		if response != nil {
+			event.Dispatch().Response.Notify(response)
+		}
+
+		// pipe message
+	} else if !isRaw && len(splitPipe(raw)) > 1 {
+
 		witness.Incoming(raw, origin)
 		m.startPipe(raw, origin)
 
@@ -325,7 +338,12 @@ func (m *Mycelium) OnSynchronizedRequest(ctx sync_event.ISynchronizedRequestCont
 	raw := ctx.Message()
 	isRaw := m.raw.IsRaw(raw)
 
-	if !isRaw && len(splitPipe(raw)) > 1 {
+	if strings.HasPrefix(raw, "?") {
+
+		res := message_event.ResponseError(error.NotApplicable, error.Mycelium, "hint does not support synchronized requests", "n/a", "n/a", "n/a")
+		ctx.Respond(res)
+
+	} else if !isRaw && len(splitPipe(raw)) > 1 {
 
 		res := message_event.ResponseError(error.NotApplicable, error.Mycelium, "pipe does not support synchronized requests", "n/a", "n/a", "n/a")
 		ctx.Respond(res)
@@ -425,24 +443,30 @@ func (m *Mycelium) OnSynchronizedRequest(ctx sync_event.ISynchronizedRequestCont
 
 		raw = message.RemoveFlag(raw, "request.permission")
 		request := message_event.Request(raw, origin, fqCmd, node, handle)
-		ch := m.pending.Await(handle)
 		var timeout *time.Duration
 		timeoutModule := error.Mycelium
-		if timed, ok := ctx.(interface{ TimeoutOverride() *time.Duration }); ok {
+		timed, async := ctx.(interface{ TimeoutOverride() *time.Duration })
+		if async {
 			timeout = timed.TimeoutOverride()
 			timeoutModule = error.Pipe
-			go event.Dispatch().Request.Notify(request)
-		} else {
-			event.Dispatch().Request.Notify(request)
-		}
-		response, ok := m.pending.WaitForTimeout(handle, ch, timeout)
-		if !ok {
-			m.handles.deleteHandle(handle)
-			res := message_event.ResponseError(error.Timeout, timeoutModule, "wait timed out", handle, command, actor)
-			ctx.Respond(res)
-			return
 		}
 
-		ctx.Respond(response)
+		ctx.Respond(m.awaitRequest(request, timeout, timeoutModule, command, actor, async))
 	}
+}
+
+func (m *Mycelium) awaitRequest(request message_event.IRequestContext, timeout *time.Duration, module error.Module, command, actor string, async bool) message_event.IResponseContext {
+	handle := request.Handle()
+	ch := m.pending.Await(handle)
+	if async {
+		go event.Dispatch().Request.Notify(request)
+	} else {
+		event.Dispatch().Request.Notify(request)
+	}
+	response, ok := m.pending.WaitForTimeout(handle, ch, timeout)
+	if !ok {
+		m.handles.deleteHandle(handle)
+		return message_event.ResponseError(error.Timeout, module, "wait timed out", handle, command, actor)
+	}
+	return response
 }

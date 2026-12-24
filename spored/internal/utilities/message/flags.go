@@ -18,6 +18,18 @@ func HasFlag(raw, flag string) bool {
 	return found
 }
 
+// LastBareField returns the final field after the subject, if it is bare and
+// the message has balanced delimiters. It accepts partial names for completion.
+func LastBareField(raw string) (string, bool) {
+	var field string
+	var bare bool
+	ok := scanFields(raw, func(start, end, _ int, isBare bool) bool {
+		field, bare = raw[start:end], isBare
+		return true
+	})
+	return field, ok && bare
+}
+
 // RemoveFlag removes all top-level occurrences of flag from a single message
 // or pipe stage. If scanning encounters malformed syntax, it logs an error and
 // returns raw unchanged. It does not validate the complete message.

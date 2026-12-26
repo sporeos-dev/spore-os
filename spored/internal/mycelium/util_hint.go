@@ -25,6 +25,14 @@ type hintRequest struct {
 	cwdField  string
 }
 
+type providerHint struct {
+	text        string
+	format      string
+	hasText     bool
+	hasFormat   bool
+	suggestions []string
+}
+
 func (m *Mycelium) handleHint(raw, origin string) message_event.IResponseContext {
 	witness.Incoming(raw, origin)
 	hint, ok := shapeHintRequest(raw)
@@ -60,9 +68,10 @@ func (m *Mycelium) handleHint(raw, origin string) message_event.IResponseContext
 
 	finish := func() message_event.IResponseContext {
 		hints := hintCtx.Hints()
-		if names := hintCtx.Suggestions(); len(names) > 0 {
-			hints = append(hints, out.Array("suggestions", names))
-		}
+		// Suggestions are disabled for now.
+		// if names := hintCtx.Suggestions(); len(names) > 0 {
+		// 	hints = append(hints, out.Array("suggestions", names))
+		// }
 		if fields := out.Join(hints...); fields != "" {
 			reply += " " + fields
 		}
@@ -75,7 +84,14 @@ func (m *Mycelium) handleHint(raw, origin string) message_event.IResponseContext
 
 	waitingForProvider = true
 	go func() {
-		for _, suggestion := range m.providerSuggestions(hint, nodeID, requester) {
+		provider := m.providerHint(hint, nodeID, requester)
+		if provider.hasText {
+			hintCtx.AppendHint(out.Pair("hint", provider.text))
+			if provider.hasFormat {
+				hintCtx.AppendHint(out.Pair("hint_format", provider.format))
+			}
+		}
+		for _, suggestion := range provider.suggestions {
 			hintCtx.AppendSuggestion(suggestion)
 		}
 		response := finish()
@@ -85,13 +101,13 @@ func (m *Mycelium) handleHint(raw, origin string) message_event.IResponseContext
 	return nil
 }
 
-func (m *Mycelium) providerSuggestions(hint hintRequest, nodeID, requester string) []string {
+func (m *Mycelium) providerHint(hint hintRequest, nodeID, requester string) providerHint {
 	// This implicit endpoint is callable only from the hub's resolved hint path.
 	subject := nodeID + ".hint"
 	handle := "spore_hint_" + rand.Text()
 	cast := hint_event.ProviderActor + ":" + requester
 	if !m.handles.mapHandle(handle, cast, nodeID) {
-		return nil
+		return providerHint{}
 	}
 	raw := subject + " " + out.Pair("body", hint.body).String()
 	if hint.cwdField != "" {
@@ -103,38 +119,47 @@ func (m *Mycelium) providerSuggestions(hint hintRequest, nodeID, requester strin
 	response := m.awaitRequest(request, &timeout, error.Mycelium, subject, hint_event.ProviderActor, true)
 	parsed, ok := cparser.ParseAndValidate(response.Message())
 	if !ok {
-		return nil
+		return providerHint{}
 	}
 	if parsed.Type != cparser.TypeResponse || parsed.Handle != handle || parsed.Command != subject {
 		witness.Error(error.Malformed, error.Mycelium, "unexpected hint provider response", out.Pair("node", nodeID))
-		return nil
+		return providerHint{}
 	}
 	if slices.Contains(parsed.Flags, "error") || slices.Contains(parsed.Flags, "cancelled") {
 		witness.Spore("hint provider did not complete", out.Pair("node", nodeID), out.Pair("code", parsed.Args["code"]))
-		return nil
+		return providerHint{}
 	}
 	if response.Origin() != nodeID {
 		witness.Error(error.Malformed, error.Mycelium, "unexpected hint provider origin", out.Pair("node", nodeID))
-		return nil
+		return providerHint{}
 	}
+	result := providerHint{}
+	result.text, result.hasText = parsed.Args["hint"]
+	result.format, result.hasFormat = parsed.Args["hint_format"]
+	if result.hasFormat && !result.hasText {
+		witness.Error(error.Malformed, error.Mycelium, "hint provider format requires hint text", out.Pair("node", nodeID))
+		result.hasFormat = false
+	}
+
 	wire, ok := parsed.Args["suggestions"]
 	if !ok {
-		return nil
+		return result
 	}
 	var values []*string
 	if err := json.Unmarshal([]byte(wire), &values); err != nil || values == nil {
 		witness.Error(error.Malformed, error.Mycelium, "hint provider suggestions must be an array of strings", out.Pair("node", nodeID))
-		return nil
+		return result
 	}
 	names := make([]string, 0, len(values))
 	for _, value := range values {
 		if value == nil || strings.ContainsRune(*value, 0) {
 			witness.Error(error.Malformed, error.Mycelium, "invalid hint provider suggestion", out.Pair("node", nodeID))
-			return nil
+			return result
 		}
 		names = append(names, *value)
 	}
-	return names
+	result.suggestions = names
+	return result
 }
 
 func shapeHintRequest(raw string) (hintRequest, bool) {

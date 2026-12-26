@@ -89,13 +89,13 @@ func TestDynamicHintUsesNormalProviderReply(t *testing.T) {
 	default:
 	}
 	send(`~` + internal + `:example.guide.hint suggestions=["example.guide.start", "remote, value"] ignored="not forwarded" ok`)
-	if got := reply(); got != `~h1:hint suggestions=["example.guide.start", "example.guide.status", "remote, value"] ok` {
+	if got := reply(); got != `~h1:hint ok` {
 		t.Fatalf("merged hint = %q", got)
 	}
 
 	send(`? example.guide sta ~h2 cwd="/work tree"`)
 	readProvider("h2")
-	if got := reply(); got != `~h2:hint suggestions=["example.guide.start", "example.guide.status"] ok` {
+	if got := reply(); got != `~h2:hint ok` {
 		t.Fatalf("timeout fallback = %q", got)
 	}
 

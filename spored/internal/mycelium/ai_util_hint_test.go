@@ -173,22 +173,27 @@ func TestOnMessageCollectsManifestHints(t *testing.T) {
 
 	const status = `capability="example.guide.status" description="Check status" usage=["status path=\"my path\""] required=["path="]`
 	for _, tt := range []struct{ wire, want string }{
-		{`? gui ~h1`, `suggestions=["example.guide", "example.guide.help", "example.guide.start", "example.guide.status"]`},
-		{`? sta ~h1`, `suggestions=["example.guide.start", "example.guide.status", "example.other.status"]`},
-		{`? example.guide ~h1`, `node="example.guide" name="Guide" description="Guide tools" suggestions=["example.guide.help", "example.guide.start", "example.guide.status"]`},
-		{`? first | guide.status ~h1`, status + ` suggestions=["path=", "verbose"]`},
-		{`? example.guide status pa ~h1`, status + ` suggestions=["path="]`},
-		{`? guide.status path="my path" ver ~h1`, status + ` suggestions=["verbose"]`},
+		{`? gui ~h1`, ``},
+		{`? sta ~h1`, ``},
+		{`? example.guide ~h1`, `node="example.guide" name="Guide" description="Guide tools"`},
+		{`? first | guide.status ~h1`, status},
+		{`? example.guide status pa ~h1`, status},
+		{`? guide.status path="my path" ver ~h1`, status},
 		{`? ~h1 guide.status path="my ver`, status},
-		{`? example.guide sta ~h1`, `suggestions=["example.guide.start", "example.guide.status"]`},
-		{`? example.guide typo ~h1`, `suggestions=["example.guide.help", "example.guide.start", "example.guide.status"]`},
+		{`? example.guide sta ~h1`, ``},
+		{`? example.guide typo ~h1`, ``},
 	} {
 		probe.responses = nil
 		m.OnMessage(message_event.Raw(tt.wire, "caller"))
 		if len(probe.responses) != 1 {
 			t.Fatalf("hint for %q returned %d responses, want 1", tt.wire, len(probe.responses))
 		}
-		if got, want := probe.responses[0].Message(), "~h1:hint "+tt.want+" ok"; got != want {
+		want := "~h1:hint"
+		if tt.want != "" {
+			want += " " + tt.want
+		}
+		want += " ok"
+		if got := probe.responses[0].Message(); got != want {
 			t.Errorf("hint for %q = %q, want %q", tt.wire, got, want)
 		}
 	}

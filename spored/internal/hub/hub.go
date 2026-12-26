@@ -12,6 +12,7 @@ import (
 	"spored/internal/manifest"
 	"spored/internal/manifestloader"
 	"spored/internal/mycelium"
+	"spored/internal/node/role_node"
 	nodes "spored/internal/nodepool"
 	"spored/internal/pal"
 	"spored/internal/persist"
@@ -27,6 +28,7 @@ type Hub struct {
 	nodepool *nodes.Pool
 	persistence *persist.Storage
 	registry *registry.Registry
+	hintHandler *role_node.HintHandler
 
 	listener net.Listener
 	sporeManifest *manifest.Manifest
@@ -39,6 +41,7 @@ func New() (*Hub, bool) {
 		nodepool: nodes.New(),
 		persistence: persist.New(),
 		registry: registry.New(),
+		hintHandler: role_node.Hint(),
 		sporeManifest: nil,
 	}
 
@@ -64,6 +67,9 @@ func New() (*Hub, bool) {
 }
 func (h *Hub) Close() {
 
+	if h.sporeManifest != nil {
+		h.sporeManifest.Close()
+	}
 	h.mycelium.Close()
 	h.nodepool.Close()
 	h.persistence.Close()
@@ -140,9 +146,11 @@ func (h *Hub) loadAndAnnounceSporeManifest() bool {
 func (h *Hub) Announce(m *manifest.Manifest) {
 	ctx := manifest_event.New(m)
 	event.Dispatch().ManifestAnnouncement.Notify(ctx)
+	h.hintHandler.Open(m)
 }
 
 func (h *Hub) Withdraw(m *manifest.Manifest) {
+	h.hintHandler.Close()
 	ctx := manifest_event.New(m)
 	event.Dispatch().ManifestWithdrawal.Notify(ctx)
 }

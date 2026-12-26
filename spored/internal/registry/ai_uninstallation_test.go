@@ -15,6 +15,7 @@ import (
 	sync_event "spored/internal/event/sync"
 	nodes "spored/internal/nodepool"
 	reg_el "spored/internal/registry/element"
+	"spored/internal/utilities/file"
 	"strings"
 	"testing"
 	"time"
@@ -60,7 +61,11 @@ func TestLifecycleSuffixUpdatesRealRegistry(t *testing.T) {
 			if err := os.WriteFile(path, []byte("id: "+id+"\ntrust: developer\nnamespace: hyphae\napp: node\n"), 0600); err != nil {
 				t.Fatal(err)
 			}
-			el := &reg_el.Element{ID: id, Manifest: path, Checksum: "developer", Binary: filepath.Join(dir, "node")}
+			binary := file.ExecutablePath(filepath.Join(dir, "node"))
+			if err := os.WriteFile(binary, nil, 0700); err != nil {
+				t.Fatal(err)
+			}
+			el := &reg_el.Element{ID: id, Manifest: path, Checksum: "developer", Binary: binary}
 			r.path = filepath.Join(dir, "registry.yaml")
 			r.Elements = []*reg_el.Element{el}
 			if !r.Save() {

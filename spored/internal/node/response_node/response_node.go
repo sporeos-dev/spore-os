@@ -10,6 +10,7 @@ import (
 )
 
 var _ message_event.IResponseHandler = (*ResponseHandler)(nil)
+var _ message_event.IWatchHandler = (*ResponseHandler)(nil)
 
 type iwriter interface {
 	WriteMessage(s string)
@@ -72,6 +73,18 @@ func (r *ResponseHandler) OnResponse(ctx message_event.IResponseContext) {
 		ctx.Origin())
 	r.writer.WriteMessage(raw)
 	
+	ctx.Handled()
+}
+
+func (r *ResponseHandler) OnWatch(ctx message_event.IWatchContext) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	if r.writer == nil {
+		return
+	}
+
+	r.writer.WriteMessage(ctx.Message())
 	ctx.Handled()
 }
 

@@ -42,6 +42,7 @@ type Manifest struct {
 	Roles       []string        `yaml:"roles"`
 	Api         []Command       `yaml:"api"`
 	Topics      []Topic         `yaml:"topics"`
+	Watches     []Command       `yaml:"watches"`
 	Permissions []Permission    `yaml:"permissions"`
 
 	Status           status.Status

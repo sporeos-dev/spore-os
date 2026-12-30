@@ -29,20 +29,24 @@ type Mycelium struct {
 	io        *ioMap
 	raw       *rawMap
 	hints     *hintMap
+	watching  *watching
 }
 
 func New() *Mycelium {
+	allowance := permission.New()
+	handles := newHandleMap()
 	return &Mycelium{
 		Base:      base.New().SetName("mycelium"),
-		handles:   newHandleMap(),
+		handles:   handles,
 		commands:  newCommandMap(),
 		topics:    newTopics(),
 		pending:   await.New(error.Mycelium).WithTimeout(defaultTimeout),
-		allowance: permission.New(),
+		allowance: allowance,
 		streams:   newStreamMap(),
 		io:        newIoMap(),
 		raw:       newRawMap(),
 		hints:     newHintMap(),
+		watching:  newWatch(allowance, handles),
 	}
 }
 
@@ -56,6 +60,7 @@ func (m *Mycelium) Open() {
 	event.Subscribe(m.io)
 	event.Subscribe(m.raw)
 	event.Subscribe(m.hints)
+	event.Subscribe(m.watching)
 }
 
 func (m *Mycelium) Close() {
@@ -67,6 +72,7 @@ func (m *Mycelium) Close() {
 	event.Unsubscribe(m.io)
 	event.Unsubscribe(m.raw)
 	event.Unsubscribe(m.hints)
+	event.Unsubscribe(m.watching)
 	event.Unsubscribe(m)
 }
 
@@ -98,6 +104,12 @@ func (m *Mycelium) OnMessage(ctx message_event.IMessageContext) {
 
 		witness.Incoming(raw, origin)
 		m.startPipe(raw, origin)
+
+		// watchers start with watch
+	} else if !isRaw && strings.HasPrefix(raw, "watch ") {
+
+		witness.Incoming(raw, origin)
+		m.watching.receive(raw, origin)
 
 		// witnessing starts with witness
 	} else if !isRaw && strings.HasPrefix(raw, "witness ") { // witnessing starts with 'witness'
@@ -139,6 +151,9 @@ func (m *Mycelium) OnMessage(ctx message_event.IMessageContext) {
 		if !ok {
 			// no handle
 			// cannot respond
+			return
+		}
+		if m.watching.receiveResponse(raw, handle, origin) {
 			return
 		}
 
@@ -341,6 +356,11 @@ func (m *Mycelium) OnSynchronizedRequest(ctx sync_event.ISynchronizedRequestCont
 	if strings.HasPrefix(raw, "?") {
 
 		res := message_event.ResponseError(error.NotApplicable, error.Mycelium, "hint does not support synchronized requests", "n/a", "n/a", "n/a")
+		ctx.Respond(res)
+
+	} else if !isRaw && strings.HasPrefix(raw, "watch ") {
+
+		res := message_event.ResponseError(error.NotApplicable, error.Mycelium, "watch does not support synchronized requests", "n/a", "n/a", "n/a")
 		ctx.Respond(res)
 
 	} else if !isRaw && len(splitPipe(raw)) > 1 {

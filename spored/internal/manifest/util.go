@@ -52,6 +52,17 @@ func (m *Manifest) ValidateReservedLanguage() string {
 			return err
 		}
 	}
+	for _, watch := range m.Watches {
+		if strings.Contains(watch.Name, ":") {
+			return "watch name contains reserved colon: " + watch.Name
+		}
+		if err := checkArgs(watch.Inputs); err != "" {
+			return err
+		}
+		if err := checkOutputs(watch.Outputs); err != "" {
+			return err
+		}
+	}
 	return ""
 }
 

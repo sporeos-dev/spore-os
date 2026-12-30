@@ -23,11 +23,15 @@ import (
 
 // Message type constants mirror spore_parser_type_t values.
 const (
-	TypeUnknown  = int(C.SPORE_PARSER_TYPE_UNKNOWN)
-	TypeRequest  = int(C.SPORE_PARSER_TYPE_REQUEST)
-	TypeResponse = int(C.SPORE_PARSER_TYPE_RESPONSE)
-	TypeWitness  = int(C.SPORE_PARSER_TYPE_WITNESS)
-	TypePublish  = int(C.SPORE_PARSER_TYPE_PUBLISH)
+	TypeUnknown     = int(C.SPORE_PARSER_TYPE_UNKNOWN)
+	TypeRequest     = int(C.SPORE_PARSER_TYPE_REQUEST)
+	TypeResponse    = int(C.SPORE_PARSER_TYPE_RESPONSE)
+	TypeWitness     = int(C.SPORE_PARSER_TYPE_WITNESS)
+	TypePublish     = int(C.SPORE_PARSER_TYPE_PUBLISH)
+	TypeWatchAttach = int(C.SPORE_PARSER_TYPE_WATCH_ATTACH)
+	TypeWatchDetach = int(C.SPORE_PARSER_TYPE_WATCH_DETACH)
+	TypeWatchEmit   = int(C.SPORE_PARSER_TYPE_WATCH_EMIT)
+	TypeWatchEnd    = int(C.SPORE_PARSER_TYPE_WATCH_END)
 )
 
 // ParsedMessage holds the result of a successful parse.

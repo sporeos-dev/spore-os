@@ -34,6 +34,7 @@ type Dispatcher struct {
 	Response              *ComplexEvent[message_event.IResponseHandler, message_event.IResponseContext]
 	Stream                *SimpleEvent[role_event.IStreamHandler, role_event.IStreamContext]
 	SynchronizedRequest   *SimpleEvent[sync_event.ISynchronizedRequestHandler, sync_event.ISynchronizedRequestContext]
+	Watch                 *ComplexEvent[message_event.IWatchHandler, message_event.IWatchContext]
 	Witness               *SimpleEvent[witness_event.IWitnessHandler, witness_event.IWitnessContext]
 }
 
@@ -157,6 +158,17 @@ func New() *Dispatcher {
 				sub.OnSynchronizedRequest(ctx)
 			},
 		),
+		Watch: Complex(
+			func(sub message_event.IWatchHandler, ctx message_event.IWatchContext) {
+				sub.OnWatch(ctx)
+			},
+			func(sub message_event.IWatchHandler) []string {
+				return sub.Ids()
+			},
+			func(ctx message_event.IWatchContext) string {
+				return ctx.Destination()
+			},
+		),
 		Witness: Simple(
 			func(sub witness_event.IWitnessHandler, ctx witness_event.IWitnessContext) {
 				sub.OnWitness(ctx)
@@ -186,6 +198,7 @@ func (d *Dispatcher) Sub(base base.IBase) {
 	d.Response.Sub(base)
 	d.Stream.Sub(base)
 	d.SynchronizedRequest.Sub(base)
+	d.Watch.Sub(base)
 	d.Witness.Sub(base)
 }
 
@@ -210,5 +223,6 @@ func (d *Dispatcher) Unsub(base base.IBase) {
 	d.Response.Unsub(base)
 	d.Stream.Unsub(base)
 	d.SynchronizedRequest.Unsub(base)
+	d.Watch.Unsub(base)
 	d.Witness.Unsub(base)
 }

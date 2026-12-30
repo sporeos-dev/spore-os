@@ -32,6 +32,8 @@ const (
 	TypeWatchDetach = int(C.SPORE_PARSER_TYPE_WATCH_DETACH)
 	TypeWatchEmit   = int(C.SPORE_PARSER_TYPE_WATCH_EMIT)
 	TypeWatchEnd    = int(C.SPORE_PARSER_TYPE_WATCH_END)
+	TypeGuard       = int(C.SPORE_PARSER_TYPE_GUARD_CHECK)
+	TypeMutate      = int(C.SPORE_PARSER_TYPE_MUTATE)
 )
 
 // ParsedMessage holds the result of a successful parse.

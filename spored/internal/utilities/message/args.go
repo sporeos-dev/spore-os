@@ -2,6 +2,8 @@ package message
 
 import (
 	"log/slog"
+	"maps"
+	"slices"
 	"spored/internal/utilities/out"
 	"spored/internal/utilities/parse"
 	"strings"
@@ -81,6 +83,38 @@ func ReplaceArg(raw, arg, value string) (string, bool) {
 
 	key := raw[start : valueStart-1]
 	return raw[:start] + out.Pair(key, value).String() + raw[end:], true
+}
+
+// PatchArgs merges validated key=value wire fields without changing other fields.
+func PatchArgs(raw string, fields map[string]string) (string, bool) {
+	if len(fields) == 0 {
+		return raw, true
+	}
+	replaced := make(map[string]bool, len(fields))
+	var result strings.Builder
+	last := 0
+	if !scanFields(raw, func(start, end, valueStart int, _ bool) bool {
+		if valueStart >= 0 {
+			key := decodeArgText(raw[start : valueStart-1])
+			if field, ok := fields[key]; ok {
+				result.WriteString(raw[last:start])
+				result.WriteString(field)
+				last = end
+				replaced[key] = true
+			}
+		}
+		return true
+	}) {
+		return "", false
+	}
+	result.WriteString(raw[last:])
+	for _, key := range slices.Sorted(maps.Keys(fields)) {
+		if !replaced[key] {
+			result.WriteByte(' ')
+			result.WriteString(fields[key])
+		}
+	}
+	return result.String(), true
 }
 
 // RemoveArg removes the last matching top-level argument.

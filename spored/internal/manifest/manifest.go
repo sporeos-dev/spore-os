@@ -29,21 +29,23 @@ type inotifier interface {
 //
 
 type Manifest struct {
-	ID          string          `yaml:"id"`
-	Name        string          `yaml:"name"`
-	Description string          `yaml:"description"`
-	Trust       Trust           `yaml:"trust"`
-	Schema      string          `yaml:"schema"`
-	Version     string          `yaml:"version"`
-	App         string          `yaml:"app"`
-	Launch      Launch          `yaml:"launch"`
-	Namespace   Namespace       `yaml:"namespace"`
-	Witness     bool            `yaml:"witness"`
-	Roles       []string        `yaml:"roles"`
-	Api         []Command       `yaml:"api"`
-	Topics      []Topic         `yaml:"topics"`
-	Watches     []Command       `yaml:"watches"`
-	Permissions []Permission    `yaml:"permissions"`
+	ID          string       `yaml:"id"`
+	Name        string       `yaml:"name"`
+	Description string       `yaml:"description"`
+	Trust       Trust        `yaml:"trust"`
+	Schema      string       `yaml:"schema"`
+	Version     string       `yaml:"version"`
+	App         string       `yaml:"app"`
+	Launch      Launch       `yaml:"launch"`
+	Namespace   Namespace    `yaml:"namespace"`
+	Witness     bool         `yaml:"witness"`
+	Roles       []string     `yaml:"roles"`
+	Api         []Command    `yaml:"api"`
+	Topics      []Topic      `yaml:"topics"`
+	Watches     []Command    `yaml:"watches"`
+	Guards      []string     `yaml:"guards,omitempty"`
+	Mutates     []string     `yaml:"mutates,omitempty"`
+	Permissions []Permission `yaml:"permissions"`
 
 	Status           status.Status
 	Path             string
@@ -94,7 +96,7 @@ func New(registry *reg_el.Element, notifier inotifier) *Manifest {
 		Status:           status.New(),
 		Path:             registry.Manifest,
 		ExpectedChecksum: registry.Checksum,
-		Notifier:        notifier,
+		Notifier:         notifier,
 	}
 
 	if !file.Exists(m.Path) {
@@ -106,10 +108,10 @@ func New(registry *reg_el.Element, notifier inotifier) *Manifest {
 
 func Empty(path, checksum string) *Manifest {
 	m := &Manifest{
-		Status: status.New(),
-		Path: path,
+		Status:           status.New(),
+		Path:             path,
 		ExpectedChecksum: checksum,
-		Notifier: nil,
+		Notifier:         nil,
 	}
 	return m
 }

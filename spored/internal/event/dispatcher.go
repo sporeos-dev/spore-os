@@ -18,10 +18,12 @@ type Dispatcher struct {
 	AppExit               *EmptyEvent[app_event.IAppExitHandler]
 	BeforeMessage         *EmptyEvent[message_event.IBeforeMessageHandler]
 	Broadcast             *ComplexEvent[message_event.IBroadcastHandler, message_event.IBroadcastContext]
+	Guard                 *ComplexEvent[message_event.IGuardHandler, message_event.IGuardContext]
 	Hint                  *SimpleEvent[hint_event.IHintHandler, hint_event.IHintContext]
 	ManifestAnnouncement  *SimpleEvent[manifest_event.IManifestAnnouncementHandler, manifest_event.IManifestAnnouncementContext]
 	ManifestWithdrawal    *SimpleEvent[manifest_event.IManifestWithdrawalHandler, manifest_event.IManifestWithdrawalContext]
 	Message               *SimpleEvent[message_event.IMessageHandler, message_event.IMessageContext]
+	Mutate                *ComplexEvent[message_event.IMutateHandler, message_event.IMutateContext]
 	NodeConnection        *IdentityEvent[node_event.INodeConnectionHandler]
 	NodeConnectionFailure *IdentityEvent[node_event.INodeConnectionFailureHandler]
 	NodeDisconnection     *IdentityEvent[node_event.INodeDisconnectionHandler]
@@ -66,6 +68,17 @@ func New() *Dispatcher {
 				return ctx.Destination()
 			},
 		),
+		Guard: Complex(
+			func(sub message_event.IGuardHandler, ctx message_event.IGuardContext) {
+				sub.OnGuard(ctx)
+			},
+			func(sub message_event.IGuardHandler) []string {
+				return sub.Ids()
+			},
+			func(ctx message_event.IGuardContext) string {
+				return ctx.Destination()
+			},
+		),
 		Hint: Simple(
 			func(sub hint_event.IHintHandler, ctx hint_event.IHintContext) {
 				sub.OnHint(ctx)
@@ -84,6 +97,17 @@ func New() *Dispatcher {
 		Message: Simple(
 			func(sub message_event.IMessageHandler, ctx message_event.IMessageContext) {
 				sub.OnMessage(ctx)
+			},
+		),
+		Mutate: Complex(
+			func(sub message_event.IMutateHandler, ctx message_event.IMutateContext) {
+				sub.OnMutate(ctx)
+			},
+			func(sub message_event.IMutateHandler) []string {
+				return sub.Ids()
+			},
+			func(ctx message_event.IMutateContext) string {
+				return ctx.Destination()
 			},
 		),
 		NodeConnection: Identity(
@@ -182,10 +206,12 @@ func (d *Dispatcher) Sub(base base.IBase) {
 	d.AppExit.Sub(base)
 	d.BeforeMessage.Sub(base)
 	d.Broadcast.Sub(base)
+	d.Guard.Sub(base)
 	d.Hint.Sub(base)
 	d.ManifestAnnouncement.Sub(base)
 	d.ManifestWithdrawal.Sub(base)
 	d.Message.Sub(base)
+	d.Mutate.Sub(base)
 	d.NodeConnection.Sub(base)
 	d.NodeConnectionFailure.Sub(base)
 	d.NodeDisconnection.Sub(base)
@@ -207,10 +233,12 @@ func (d *Dispatcher) Unsub(base base.IBase) {
 	d.AppExit.Unsub(base)
 	d.BeforeMessage.Unsub(base)
 	d.Broadcast.Unsub(base)
+	d.Guard.Unsub(base)
 	d.Hint.Unsub(base)
 	d.ManifestAnnouncement.Unsub(base)
 	d.ManifestWithdrawal.Unsub(base)
 	d.Message.Unsub(base)
+	d.Mutate.Unsub(base)
 	d.NodeConnection.Unsub(base)
 	d.NodeConnectionFailure.Unsub(base)
 	d.NodeDisconnection.Unsub(base)

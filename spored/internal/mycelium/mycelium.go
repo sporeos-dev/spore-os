@@ -30,6 +30,8 @@ type Mycelium struct {
 	raw       *rawMap
 	hints     *hintMap
 	watching  *watching
+	guards    *guards
+	mutators  *mutators
 }
 
 func New() *Mycelium {
@@ -47,6 +49,8 @@ func New() *Mycelium {
 		raw:       newRawMap(),
 		hints:     newHintMap(),
 		watching:  newWatch(allowance, handles),
+		guards:    newGuards(),
+		mutators:  newMutators(),
 	}
 }
 
@@ -61,6 +65,8 @@ func (m *Mycelium) Open() {
 	event.Subscribe(m.raw)
 	event.Subscribe(m.hints)
 	event.Subscribe(m.watching)
+	event.Subscribe(m.guards)
+	event.Subscribe(m.mutators)
 }
 
 func (m *Mycelium) Close() {
@@ -73,6 +79,8 @@ func (m *Mycelium) Close() {
 	event.Unsubscribe(m.raw)
 	event.Unsubscribe(m.hints)
 	event.Unsubscribe(m.watching)
+	event.Unsubscribe(m.guards)
+	event.Unsubscribe(m.mutators)
 	event.Unsubscribe(m)
 }
 
@@ -98,6 +106,16 @@ func (m *Mycelium) OnMessage(ctx message_event.IMessageContext) {
 		if response != nil {
 			event.Dispatch().Response.Notify(response)
 		}
+
+	} else if !isRaw && isGuardFrame(raw) {
+
+		witness.Incoming(raw, origin)
+		witness.Error(error.NotPermitted, error.Policy, "guard checks are hub-only")
+
+	} else if !isRaw && isMutateFrame(raw) {
+
+		witness.Incoming(raw, origin)
+		witness.Error(error.NotPermitted, error.Policy, "mutations are hub-only")
 
 		// pipe message
 	} else if !isRaw && len(splitPipe(raw)) > 1 {
@@ -336,16 +354,39 @@ func (m *Mycelium) OnMessage(ctx message_event.IMessageContext) {
 			return
 		}
 
-		ok = m.handles.mapHandle(handle, origin, node)
-		if !ok {
-			reserr := message_event.ResponseError(error.Collision, error.Mycelium, "handle collision", handle, command, actor)
-			event.Dispatch().Response.Notify(reserr)
+		request := message_event.Request(message.RemoveFlag(raw, "request.permission"), origin, fqName, node, handle)
+		mutator, conflict := m.mutators.provider(fqName)
+		if conflict {
+			event.Dispatch().Response.Notify(message_event.ResponseError(error.Collision, error.Policy, "multiple mutators for capability", handle, command, actor))
 			return
 		}
-
-		raw = message.RemoveFlag(raw, "request.permission")
-		request := message_event.Request(raw, origin, fqName, node, handle)
-		event.Dispatch().Request.Notify(request)
+		providers := m.guards.providers(fqName)
+		forward := func(request message_event.IRequestContext) {
+			if !m.handles.mapHandle(handle, origin, node) {
+				reserr := message_event.ResponseError(error.Collision, error.Mycelium, "handle collision", handle, command, actor)
+				event.Dispatch().Response.Notify(reserr)
+				return
+			}
+			event.Dispatch().Request.Notify(request)
+		}
+		if mutator == "" && len(providers) == 0 {
+			forward(request)
+		} else {
+			go func() {
+				if mutator != "" {
+					request = m.mutateRequest(request, mutator)
+					if request == nil {
+						event.Dispatch().Response.Notify(message_event.ResponseError(error.NotPermitted, error.Policy, "mutation did not complete", handle, command, actor))
+						return
+					}
+				}
+				if len(providers) > 0 && !m.approveGuardedRequest(request, providers) {
+					event.Dispatch().Response.Notify(message_event.ResponseError(error.NotPermitted, error.Policy, "guard did not allow request", handle, command, actor))
+					return
+				}
+				forward(request)
+			}()
+		}
 	}
 }
 
@@ -357,6 +398,14 @@ func (m *Mycelium) OnSynchronizedRequest(ctx sync_event.ISynchronizedRequestCont
 
 		res := message_event.ResponseError(error.NotApplicable, error.Mycelium, "hint does not support synchronized requests", "n/a", "n/a", "n/a")
 		ctx.Respond(res)
+
+	} else if !isRaw && isGuardFrame(raw) {
+
+		ctx.Respond(message_event.ResponseError(error.NotPermitted, error.Policy, "guard checks are hub-only", "n/a", "n/a", "n/a"))
+
+	} else if !isRaw && isMutateFrame(raw) {
+
+		ctx.Respond(message_event.ResponseError(error.NotPermitted, error.Policy, "mutations are hub-only", "n/a", "n/a", "n/a"))
 
 	} else if !isRaw && strings.HasPrefix(raw, "watch ") {
 
@@ -454,15 +503,29 @@ func (m *Mycelium) OnSynchronizedRequest(ctx sync_event.ISynchronizedRequestCont
 			return
 		}
 
-		ok = m.handles.mapHandle(handle, origin, node)
-		if !ok {
+		request := message_event.Request(message.RemoveFlag(raw, "request.permission"), origin, fqCmd, node, handle)
+		mutator, conflict := m.mutators.provider(fqCmd)
+		if conflict {
+			ctx.Respond(message_event.ResponseError(error.Collision, error.Policy, "multiple mutators for capability", handle, command, actor))
+			return
+		}
+		providers := m.guards.providers(fqCmd)
+		if mutator != "" {
+			request = m.mutateRequest(request, mutator)
+			if request == nil {
+				ctx.Respond(message_event.ResponseError(error.NotPermitted, error.Policy, "mutation did not complete", handle, command, actor))
+				return
+			}
+		}
+		if len(providers) > 0 && !m.approveGuardedRequest(request, providers) {
+			ctx.Respond(message_event.ResponseError(error.NotPermitted, error.Policy, "guard did not allow request", handle, command, actor))
+			return
+		}
+		if !m.handles.mapHandle(handle, origin, node) {
 			res := message_event.ResponseError(error.Collision, error.Mycelium, "handle collision", handle, command, actor)
 			ctx.Respond(res)
 			return
 		}
-
-		raw = message.RemoveFlag(raw, "request.permission")
-		request := message_event.Request(raw, origin, fqCmd, node, handle)
 		var timeout *time.Duration
 		timeoutModule := error.Mycelium
 		timed, async := ctx.(interface{ TimeoutOverride() *time.Duration })
@@ -476,12 +539,17 @@ func (m *Mycelium) OnSynchronizedRequest(ctx sync_event.ISynchronizedRequestCont
 }
 
 func (m *Mycelium) awaitRequest(request message_event.IRequestContext, timeout *time.Duration, module error.Module, command, actor string, async bool) message_event.IResponseContext {
-	handle := request.Handle()
+	return m.awaitDispatch(request.Handle(), timeout, module, command, actor, async, func() {
+		event.Dispatch().Request.Notify(request)
+	})
+}
+
+func (m *Mycelium) awaitDispatch(handle string, timeout *time.Duration, module error.Module, command, actor string, async bool, dispatch func()) message_event.IResponseContext {
 	ch := m.pending.Await(handle)
 	if async {
-		go event.Dispatch().Request.Notify(request)
+		go dispatch()
 	} else {
-		event.Dispatch().Request.Notify(request)
+		dispatch()
 	}
 	response, ok := m.pending.WaitForTimeout(handle, ch, timeout)
 	if !ok {

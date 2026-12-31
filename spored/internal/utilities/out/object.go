@@ -70,7 +70,7 @@ func renderSlice(s []any) string {
 func renderItem(val any) string {
 	switch v := val.(type) {
 	case string:
-		return fmt.Sprintf(`"%s"`, v)
+		return quoteString(v)
 	case map[string]any:
 		return fmt.Sprintf("{%s}", renderMap(v))
 	case map[string]string:

@@ -39,6 +39,7 @@ import (
 
 const handshakeTimeout = 5 * time.Second
 const spawnTimeout = 5 * time.Second
+
 var _ registry_event.IRegistryAnnouncementHandler = (*Pool)(nil)
 var _ registry_event.IRegistryWithdrawalHandler = (*Pool)(nil)
 var _ message_event.IRequestHandler = (*Pool)(nil)
@@ -61,9 +62,9 @@ type installation struct {
 
 func New() *Pool {
 	return &Pool{
-		Base:     base.New().SetName("nodepool"),
-		pending:  await.New(error.NodePool).WithTimeout(spawnTimeout),
-		nodes:    make(map[string]*node.Single),
+		Base:    base.New().SetName("nodepool"),
+		pending: await.New(error.NodePool).WithTimeout(spawnTimeout),
+		nodes:   make(map[string]*node.Single),
 	}
 }
 
@@ -109,7 +110,7 @@ func (p *Pool) HandleConnection(conn net.Conn) {
 	p.mu.RLock()
 	node, ok := p.nodes[nodeid]
 	p.mu.RUnlock()
-	
+
 	if !ok {
 		witness.Error(error.HandshakeDenial, error.Node, "node not installed", out.Pair("node", nodeid))
 		writer.WriteString("FAIL node not installed\n")
@@ -142,7 +143,7 @@ func (p *Pool) OnRegistryAnnouncement(ctx registry_event.IRegistryContext) {
 		node := node.New(el)
 
 		p.mu.Lock()
-		p.nodes[el.ID] = node		
+		p.nodes[el.ID] = node
 		p.mu.Unlock()
 
 		node.Autostart()
@@ -180,7 +181,7 @@ func (p *Pool) OnNodeConnection(id string) {
 		response := message_event.Response("connected", "dev.sporeos.SPORE", id, "dev.sporeos.SPORE")
 		p.pending.Receive(response)
 	}
-	
+
 	if id == "dev.sporeos.HYPHAE" {
 
 		p.mu.RLock()
@@ -216,13 +217,13 @@ func (p *Pool) OnRequest(ctx message_event.IRequestContext) {
 	message := ctx.Message()
 	origin := ctx.Origin()
 	handle := ctx.Handle()
-	
+
 	go func() {
 		respondError := func(code error.Code, what string) {
 			response := message_event.ResponseError(code, error.NodePool, what, handle, command, origin)
 			event.Dispatch().Message.Notify(message_event.Raw(response.Message(), "dev.sporeos.SPORE"))
 		}
-		
+
 		pm, ok := cparser.ParseAndValidate(message)
 		if !ok {
 			respondError(error.Malformed, "bad message")
@@ -230,7 +231,7 @@ func (p *Pool) OnRequest(ctx message_event.IRequestContext) {
 		}
 
 		if command == "install" || strings.HasSuffix(command, ".install") {
-			
+
 			path, ok := pm.Args["path"]
 			if !ok {
 				witness.Error(error.Missing, error.NodePool, "missing argument", out.Pair("arg", "path"))
@@ -258,7 +259,7 @@ func (p *Pool) OnRequest(ctx message_event.IRequestContext) {
 				respondError(error.Generic, "uninstall failure")
 				return
 			}
-			
+
 		} else if command == "reinstall" || strings.HasSuffix(command, ".reinstall") {
 
 			node, ok := pm.Args["node"]
@@ -267,14 +268,14 @@ func (p *Pool) OnRequest(ctx message_event.IRequestContext) {
 				respondError(error.Missing, "missing argument 'node'")
 				return
 			}
-			
+
 			ok = p.nodeReinstall(node, origin)
 			if !ok {
 				witness.Error(error.Generic, error.NodePool, "reinstall failed")
 				respondError(error.Generic, "reinstall failed")
 				return
 			}
-			
+
 		} else if command == "spawn" || strings.HasSuffix(command, ".spawn") {
 
 			node, ok := pm.Args["node"]
@@ -292,7 +293,7 @@ func (p *Pool) OnRequest(ctx message_event.IRequestContext) {
 			}
 
 		} else if command == "kill" || strings.HasSuffix(command, ".kill") {
-			
+
 			node, ok := pm.Args["node"]
 			if !ok {
 				witness.Error(error.Missing, error.NodePool, "missing argument", out.Pair("arg", "node"))
@@ -315,7 +316,7 @@ func (p *Pool) OnRequest(ctx message_event.IRequestContext) {
 				respondError(error.Missing, "missing argument 'node'")
 				return
 			}
-			
+
 			ok = p.nodeRespawn(node)
 			if !ok {
 				witness.Error(error.Generic, error.NodePool, "respawn failed")
@@ -358,8 +359,8 @@ func (p *Pool) OnRequest(ctx message_event.IRequestContext) {
 
 func (p *Pool) Api() []string {
 	return []string{
-		"dev.sporeos.SPORE.node.install", 
-		"dev.sporeos.SPORE.node.uninstall", 
+		"dev.sporeos.SPORE.node.install",
+		"dev.sporeos.SPORE.node.uninstall",
 		"dev.sporeos.SPORE.node.reinstall",
 		"dev.sporeos.SPORE.node.spawn",
 		"dev.sporeos.SPORE.node.kill",
@@ -369,119 +370,132 @@ func (p *Pool) Api() []string {
 }
 
 func (p *Pool) nodeInstall(path, origin string) bool {
-		var contents string
-		var checksum string
-		if file.IsReadable(path) {
-			co, err := file.Read(path)
-			if err != nil {
-				witness.Error(error.Generic, error.NodePool, "unable to read manifest", out.Pair("path", path), out.Pair("err", err.Error()))
-				return false
-			}
-			ch, err := file.CalculateChecksum(path)
-			if err != nil {
-				witness.Error(error.Generic, error.NodePool, "unable to checksum", out.Pair("path", path))
-				return false
-			}
-			contents = co
-			checksum = ch
-		} else {
-			co, ok := hyphae.ManifestRead(path)
-			if !ok {
-				witness.Error(error.Generic, error.NodePool, "unable to read manifest", out.Pair("path", path))
-				return false
-			}
-			ch, ok := hyphae.FileHash(path)
-			if !ok {
-				return false
-			}
-			contents = co
-			checksum = ch
-		}
-			
-		m := &manifest.Manifest{
-			Status: status.New(),
-			Path: path,
-			ExpectedChecksum: checksum,
-		}
-		err := m.LoadContent(contents)
+	var contents string
+	var checksum string
+	if file.IsReadable(path) {
+		co, err := file.Read(path)
 		if err != nil {
-			witness.Error(error.Malformed, error.NodePool, "invalid manifest", out.Pair("path", path), out.Pair("err", err.Error()))
+			witness.Error(error.Generic, error.NodePool, "unable to read manifest", out.Pair("path", path), out.Pair("err", err.Error()))
 			return false
+		}
+		ch, err := file.CalculateChecksum(path)
+		if err != nil {
+			witness.Error(error.Generic, error.NodePool, "unable to checksum", out.Pair("path", path))
+			return false
+		}
+		contents = co
+		checksum = ch
+	} else {
+		co, ok := hyphae.ManifestRead(path)
+		if !ok {
+			witness.Error(error.Generic, error.NodePool, "unable to read manifest", out.Pair("path", path))
+			return false
+		}
+		ch, ok := hyphae.FileHash(path)
+		if !ok {
+			return false
+		}
+		contents = co
+		checksum = ch
+	}
+
+	m := &manifest.Manifest{
+		Status:           status.New(),
+		Path:             path,
+		ExpectedChecksum: checksum,
+	}
+	err := m.LoadContent(contents)
+	if err != nil {
+		witness.Error(error.Malformed, error.NodePool, "invalid manifest", out.Pair("path", path), out.Pair("err", err.Error()))
+		return false
+	}
+
+	// check if already exists
+	p.mu.RLock()
+	_, ok := p.nodes[m.ID]
+	p.mu.RUnlock()
+	if ok {
+		witness.Error(error.Collision, error.NodePool, "node already exists", out.Pair("node", m.ID))
+		return false
+	}
+
+	// notify registry of new node
+	if binary := m.GetBinaryPath(); m.Trust != manifest.System {
+		info, statErr := os.Stat(binary)
+		exists := statErr == nil && info.Mode().IsRegular()
+		if m.Namespace == manifest.Hyphae && os.IsPermission(statErr) {
+			_, exists = hyphae.FileHash(binary)
+		}
+		if !exists {
+			witness.Error(error.Missing, error.NodePool, "application not found or inaccessible", out.Pair("path", binary))
+			return false
+		}
+	}
+
+	// handle trust
+	switch m.Trust {
+	case manifest.System:
+		witness.Error(error.NotPermitted, error.NodePool, "cannot install system manifest")
+		return false
+	case manifest.Developer:
+		confirmed, ok := spore.IoConfirm(
+			origin,
+			"Are you sure you want to install this manifest with developer trust?",
+			[]string{
+				"Important",
+				"- we suggest you decline this offer unless you absolutely understand the risks",
+				"- only proceed if this node is your own node under development",
+				"- third-party nodes should not be accepted with developer trust",
+			})
+		if !ok {
+			witness.Spore("developer trust-check failed")
+			return false
+		} else if !confirmed {
+			witness.Spore("developer trust declined")
+			return false
+		} else {
+			witness.Spore("developer trust accepted")
 		}
 
-		// check if already exists
-		p.mu.RLock()
-		_, ok := p.nodes[m.ID]
-		p.mu.RUnlock()
-		if ok {
-			witness.Error(error.Collision, error.NodePool, "node already exists", out.Pair("node", m.ID))
-			return false
-		}
-		
-		// handle trust
-		switch m.Trust {
-		case manifest.System:
-			witness.Error(error.NotPermitted, error.NodePool, "cannot install system manifest")
-			return false
-		case manifest.Developer:
-			confirmed, ok := spore.IoConfirm(
-				origin,
-				"Are you sure you want to install this manifest with developer trust?",
-				[]string {
-					"Important",
-					"- we suggest you decline this offer unless you absolutely understand the risks",
-					"- only proceed if this node is your own node under development",
-					"- third-party nodes should not be accepted with developer trust",
-				})
+		m.ExpectedChecksum = "developer"
+
+	case manifest.Trusted:
+	case manifest.StandardTrust:
+	case manifest.Untrusted:
+	}
+
+	for _, permission := range m.Permissions {
+		confirmed, ok := spore.IoConfirm(
+			origin,
+			"Allow node "+m.ID+" permission to "+permission.Name+"?",
+			permission.Reasons)
+		if !ok {
+			witness.Spore("permission installation failed")
+			continue
+		} else if !confirmed {
+			witness.Spore("permission declined")
+			ok = spore.RevokePermission(m.ID, permission.Name, true)
 			if !ok {
-				witness.Spore("developer trust-check failed")
-				return false
-			} else if !confirmed {
-				witness.Spore("developer trust declined")
-				return false
-			} else {
-				witness.Spore("developer trust accepted")
+				witness.Spore("permission revoke failed")
 			}
-
-			m.ExpectedChecksum = "developer"
-
-		case manifest.Trusted:
-		case manifest.StandardTrust:
-		case manifest.Untrusted:
+			continue
 		}
 
-		for _, permission := range m.Permissions {
-			confirmed, ok := spore.IoConfirm(
-				origin,
-				"Allow node " + m.ID + " permission to " + permission.Name + "?",
-				permission.Reasons)
-			if !ok {
-				witness.Spore("permission installation failed")
-				continue
-			} else if !confirmed {
-				witness.Spore("permission declined")
-				ok =spore.RevokePermission(m.ID, permission.Name, true)
-				if !ok {
-					witness.Spore("permission revoke failed")
-				}
-				continue
-			}
-
-			witness.Spore("permission granted")
-			ok = spore.GrantPermission(m.ID, permission.Name, true)
-			if !ok {
-				witness.Spore("permission grant failed")
-			}
+		witness.Spore("permission granted")
+		ok = spore.GrantPermission(m.ID, permission.Name, true)
+		if !ok {
+			witness.Spore("permission grant failed")
 		}
+	}
 
-		man := node_event.New(m)
-		event.Dispatch().NodeInstallation.Notify(man)
+	man := node_event.New(m)
+	event.Dispatch().NodeInstallation.Notify(man)
 
-		if !man.Installed() {
-			witness.Error(error.RuntimeFailure, error.NodePool, "registry installation failed")
-			return false
-		}
-		return true
+	if !man.Installed() {
+		witness.Error(error.RuntimeFailure, error.NodePool, "registry installation failed")
+		return false
+	}
+	return true
 }
 
 func (p *Pool) nodeUninstall(node string) bool {
@@ -529,7 +543,6 @@ func (p *Pool) nodeReinstall(node, origin string) bool {
 	}
 	return p.nodeInstall(m.Path, origin)
 }
-
 
 func (p *Pool) nodeSpawn(nodeid string) bool {
 	single, ok := p.findNode(nodeid)
@@ -694,6 +707,7 @@ func killLocal(nodeid string, pid int) bool {
 }
 
 var index atomic.Int64
+
 func makeHandle() string {
 	return fmt.Sprintf("nodepool-%d", index.Add(1))
 }

@@ -176,7 +176,11 @@ func TestReinstallUsesResolvedNodeAndRegisteredManifest(t *testing.T) {
 	p, registry := setupLifecycleRegistry(t, true)
 	const id = "dev.sporeos.foundry.alias"
 	p.nodes[id] = lifecycleNode(t, id, manifest.Hyphae, filepath.Join(t.TempDir(), "binary"))
-	path := p.nodes[id].Manifest().Path
+	m := p.nodes[id].Manifest()
+	path := m.Path
+	if err := os.WriteFile(m.GetBinaryPath(), nil, 0700); err != nil {
+		t.Fatal(err)
+	}
 	confirm := &lifecycleHyphae{
 		Base: base.New(),
 		handle: func(ctx sync_event.ISynchronizedRequestContext) {

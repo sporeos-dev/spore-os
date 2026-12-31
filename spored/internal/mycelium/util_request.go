@@ -1,7 +1,10 @@
 package mycelium
 
 import (
+	"spored/internal/cparser"
+	message_event "spored/internal/event/message"
 	"spored/internal/utilities/error"
+	"spored/internal/utilities/message"
 	"spored/internal/witness"
 	"strings"
 	"unicode"
@@ -96,4 +99,44 @@ func extractCommandFromRequest(raw string) (string, bool) {
 		return "", false
 	}
 	return fields[0], true
+}
+
+func requestPayload(request message_event.IRequestContext) (string, bool) {
+	raw := request.Message()
+	for _, key := range []string{"permission.token", "capture"} {
+		for message.HasArg(raw, key) {
+			var ok bool
+			raw, ok = message.RemoveArg(raw, key)
+			if !ok {
+				return "", false
+			}
+		}
+	}
+	parsed, ok := cparser.ParseAndValidate(raw)
+	if !ok || parsed.Type != cparser.TypeRequest || parsed.Handle != request.Handle() {
+		return "", false
+	}
+	if _, present := parsed.Args["permission.token"]; present {
+		return "", false
+	}
+	if _, present := parsed.Args["capture"]; present {
+		return "", false
+	}
+
+	// Preserve the original wire payload, including grouping and quoting.
+	subjectEnd, handleStart, handleEnd := 0, -1, 0
+	for start, end := range topLevelTokens(raw) {
+		if subjectEnd == 0 {
+			subjectEnd = end
+		} else if strings.HasPrefix(raw[start:end], "~") {
+			if handleStart >= 0 || raw[start:end] != "~"+request.Handle() {
+				return "", false
+			}
+			handleStart, handleEnd = start, end
+		}
+	}
+	if handleStart < 0 {
+		return "", false
+	}
+	return raw[subjectEnd:handleStart] + raw[handleEnd:], true
 }

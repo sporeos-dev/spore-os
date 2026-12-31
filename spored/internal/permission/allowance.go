@@ -383,6 +383,15 @@ func (a *Allowance) OnManifestAnnouncement(ctx manifest_event.IManifestAnnouncem
 			a.adminCapabilities = append(a.adminCapabilities, name)
 		}
 	}
+	for _, el := range man.Watches {
+		name := man.ID + "." + el.Name
+		switch el.Risk {
+		case manifest.Protected:
+			a.protectedCapabilities = append(a.protectedCapabilities, name)
+		case manifest.Admin:
+			a.adminCapabilities = append(a.adminCapabilities, name)
+		}
+	}
 }
 
 func (a *Allowance) OnManifestWithdrawal(ctx manifest_event.IManifestWithdrawalContext) {
@@ -419,6 +428,19 @@ func (a *Allowance) OnManifestWithdrawal(ctx manifest_event.IManifestWithdrawalC
 			a.protectedCapabilities = slices.Delete(a.protectedCapabilities, slices.Index(a.protectedCapabilities, name), slices.Index(a.protectedCapabilities, name)+1)
 		case manifest.Admin:
 			a.adminCapabilities = slices.Delete(a.adminCapabilities, slices.Index(a.adminCapabilities, name), slices.Index(a.adminCapabilities, name)+1)
+		}
+	}
+	for _, el := range man.Watches {
+		name := man.ID + "." + el.Name
+		switch el.Risk {
+		case manifest.Protected:
+			if i := slices.Index(a.protectedCapabilities, name); i >= 0 {
+				a.protectedCapabilities = slices.Delete(a.protectedCapabilities, i, i+1)
+			}
+		case manifest.Admin:
+			if i := slices.Index(a.adminCapabilities, name); i >= 0 {
+				a.adminCapabilities = slices.Delete(a.adminCapabilities, i, i+1)
+			}
 		}
 	}
 }

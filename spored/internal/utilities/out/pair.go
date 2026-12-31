@@ -21,12 +21,16 @@ func Pair(key string, value string) *pair {
 }
 
 func (p *pair) String() string {
-	value := strings.NewReplacer(
+	return fmt.Sprintf("%s=%s", p.Key, quoteString(p.Value))
+}
+
+func quoteString(value string) string {
+	escaped := strings.NewReplacer(
 		`\`, `\\`,
 		`"`, `\"`,
 		"\n", `\n`,
 		"\r", `\r`,
 		"\t", `\t`,
-	).Replace(p.Value)
-	return fmt.Sprintf(`%s="%s"`, p.Key, value)
+	).Replace(value)
+	return `"` + escaped + `"`
 }

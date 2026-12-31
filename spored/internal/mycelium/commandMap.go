@@ -82,6 +82,9 @@ func (c *commandMap) OnManifestAnnouncement(ctx manifest_event.IManifestAnnounce
 		c.register(ctx.Manifest().ID, ctx.Manifest().ID, nil)
 	}
 	for _, cmd := range ctx.Manifest().Api {
+		if cmd.Name == "hint" && slices.Contains(ctx.Manifest().Roles, "hint") {
+			continue
+		}
 		fqName := ctx.Manifest().ID + "." + cmd.Name
 		inputs := make(map[string]struct{})
 		if cmd.Inputs != nil {

@@ -52,7 +52,33 @@ func (m *Manifest) ValidateReservedLanguage() string {
 			return err
 		}
 	}
+	for _, watch := range m.Watches {
+		if strings.Contains(watch.Name, ":") {
+			return "watch name contains reserved colon: " + watch.Name
+		}
+		if err := checkArgs(watch.Inputs); err != "" {
+			return err
+		}
+		if err := checkOutputs(watch.Outputs); err != "" {
+			return err
+		}
+	}
+	for _, target := range m.Guards {
+		if !validQualifiedCapability(target) {
+			return "invalid guarded capability: " + target
+		}
+	}
+	for _, target := range m.Mutates {
+		if !validQualifiedCapability(target) {
+			return "invalid mutated capability: " + target
+		}
+	}
 	return ""
+}
+
+func validQualifiedCapability(target string) bool {
+	node, capability, ok := strings.Cut(target, ".")
+	return ok && node != "" && capability != "" && !strings.ContainsAny(target, " \t\r\n\v\f:=~<>|\"'[]{}")
 }
 
 func checkArgs(inputs *[]Input) string {

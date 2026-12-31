@@ -17,6 +17,8 @@ import (
 	"spored/internal/manifest"
 	"spored/internal/manifestloader"
 	"spored/internal/node/broadcast_node"
+	"spored/internal/node/guard_node"
+	"spored/internal/node/mutate_node"
 	"spored/internal/node/request_node"
 	"spored/internal/node/response_node"
 	"spored/internal/node/role_node"
@@ -38,8 +40,8 @@ var _ node_event.INodeConnectionHandler = (*Single)(nil)
 
 type Single struct {
 	*base.Base
-	registry  *reg_el.Element
-	manifest  *manifest.Manifest
+	registry *reg_el.Element
+	manifest *manifest.Manifest
 
 	mu     sync.RWMutex
 	conn   net.Conn
@@ -48,10 +50,13 @@ type Single struct {
 
 	// events
 	broadcastHandler *broadcast_node.BroadcastHandler
-	requestHandler *request_node.RequestHandler
-	responseHandler *response_node.ResponseHandler
-	streamHandler *role_node.StreamHandler
-	witnessHandler *witness_node.WitnessHandler
+	guardHandler     *guard_node.GuardHandler
+	hintHandler      *role_node.HintHandler
+	mutateHandler    *mutate_node.MutateHandler
+	requestHandler   *request_node.RequestHandler
+	responseHandler  *response_node.ResponseHandler
+	streamHandler    *role_node.StreamHandler
+	witnessHandler   *witness_node.WitnessHandler
 }
 
 type State struct {
@@ -67,15 +72,18 @@ type State struct {
 func New(registry *reg_el.Element) *Single {
 
 	s := &Single{
-		Base: base.New().Set("node", registry.ID),
+		Base:     base.New().Set("node", registry.ID),
 		registry: registry,
 		manifest: nil,
 
 		broadcastHandler: broadcast_node.New(),
-		requestHandler: request_node.New(),
-		responseHandler: response_node.New(),
-		streamHandler: role_node.New(),
-		witnessHandler: witness_node.New(),
+		guardHandler:     guard_node.New(),
+		hintHandler:      role_node.Hint(),
+		mutateHandler:    mutate_node.New(),
+		requestHandler:   request_node.New(),
+		responseHandler:  response_node.New(),
+		streamHandler:    role_node.New(),
+		witnessHandler:   witness_node.New(),
 	}
 
 	s.manifest = manifest.New(registry, s)
@@ -140,6 +148,13 @@ func (s *Single) Announce(m *manifest.Manifest) {
 	event.Subscribe(s)
 
 	s.broadcastHandler.Open(s.manifest)
+	if len(m.Guards) > 0 {
+		s.guardHandler.Open(m.ID)
+	}
+	s.hintHandler.Open(s.manifest)
+	if len(m.Mutates) > 0 {
+		s.mutateHandler.Open(m.ID)
+	}
 	s.requestHandler.Open(s.manifest)
 	s.responseHandler.Open(s.manifest)
 	s.streamHandler.Open(s.manifest)
@@ -148,6 +163,9 @@ func (s *Single) Announce(m *manifest.Manifest) {
 
 func (s *Single) Withdraw(m *manifest.Manifest) {
 	s.broadcastHandler.Close()
+	s.guardHandler.Close()
+	s.hintHandler.Close()
+	s.mutateHandler.Close()
 	s.requestHandler.Close()
 	s.responseHandler.Close()
 	s.streamHandler.Close()
@@ -170,7 +188,7 @@ func (s *Single) Autostart() {
 	if s.IsConnected() {
 		return
 	}
-	
+
 	if s.manifest.Launch == manifest.Auto {
 		if s.manifest.Namespace == manifest.Hyphae {
 			ok := hyphae.Hspawn(s.manifest.GetBinaryPath())
@@ -192,7 +210,7 @@ func (s *Single) OnNodeConnection(id string) {
 	}
 }
 
-// 
+//
 //
 // handles incoming connection
 //
@@ -374,6 +392,9 @@ func (s *Single) HandleConnection(conn net.Conn, reader *bufio.Reader, wr *bufio
 
 	// register parts to the event system
 	s.broadcastHandler.Connect(s.writer)
+	s.guardHandler.Connect(s.writer)
+	s.hintHandler.Connect(s.writer)
+	s.mutateHandler.Connect(s.writer)
 	s.requestHandler.Connect(s.writer)
 	s.responseHandler.Connect(s.writer)
 	s.streamHandler.Connect(s.writer)
@@ -445,7 +466,7 @@ listen:
 					out.Pair("error", readErr.Error()))
 				break listen
 			}
-				
+
 			witness.Error(
 				error.ConnectionFailure,
 				error.Node,
@@ -472,6 +493,9 @@ listen:
 	}
 
 	s.broadcastHandler.Disconnect()
+	s.guardHandler.Disconnect()
+	s.hintHandler.Disconnect()
+	s.mutateHandler.Disconnect()
 	s.requestHandler.Disconnect()
 	s.responseHandler.Disconnect()
 	s.streamHandler.Disconnect()

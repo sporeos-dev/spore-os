@@ -38,3 +38,4 @@ go.work.sum
 
 */.DS_Store
 .aider*
+.github/instructions/private.instructions.md

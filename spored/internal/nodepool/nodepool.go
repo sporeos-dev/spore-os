@@ -453,7 +453,7 @@ func (p *Pool) nodeInstall(path, origin string) bool {
 		} else {
 			witness.Spore("system trust accepted")
 		}
-		return false
+
 	case manifest.Developer:
 		confirmed, ok := spore.IoConfirm(
 			origin,

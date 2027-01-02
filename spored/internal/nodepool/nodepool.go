@@ -435,7 +435,24 @@ func (p *Pool) nodeInstall(path, origin string) bool {
 	// handle trust
 	switch m.Trust {
 	case manifest.System:
-		witness.Error(error.NotPermitted, error.NodePool, "cannot install system manifest")
+		confirmed, ok := spore.IoConfirm(
+			origin,
+			"Are you sure you want to install this manifest with system trust?",
+			[]string{
+				"Important",
+				"- system nodes may only be provided by Spore OS",
+				"- installing a system node incorrectly may compromise your system",
+				"- third-party nodes should not be accepted with system trust",
+			})
+		if !ok {
+			witness.Spore("system trust-check failed")
+			return false
+		} else if !confirmed {
+			witness.Spore("system trust declined")
+			return false
+		} else {
+			witness.Spore("system trust accepted")
+		}
 		return false
 	case manifest.Developer:
 		confirmed, ok := spore.IoConfirm(

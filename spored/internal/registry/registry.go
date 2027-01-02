@@ -11,6 +11,8 @@ import (
 	"spored/internal/event"
 	node_event "spored/internal/event/node"
 	registry_event "spored/internal/event/registry"
+	"spored/internal/hyphae"
+	"spored/internal/manifest"
 	"spored/internal/pal"
 	reg_el "spored/internal/registry/element"
 	"spored/internal/utilities/error"
@@ -127,11 +129,26 @@ func (r *Registry) save() bool {
 // node uninstallation
 func (r *Registry) OnNodeInstallation(ctx node_event.INodeInstallationContext) {
 	man := ctx.Manifest()
-	el := reg_el.ElementFromManifest(man)
-	if el == nil {
-		witness.Error(error.RuntimeFailure, error.Registry, "registry element not created")
-		return
+	var checksum string
+	if man.Trust != manifest.Developer {
+		binary := man.GetBinaryPath()
+		localChecksum, err := file.CalculateChecksum(binary)
+		if err != nil {
+			if man.Namespace != manifest.Hyphae || !os.IsPermission(err) {
+				witness.Error(error.RuntimeFailure, error.Registry, "unable to checksum application", out.Pair("path", binary), out.Pair("err", err.Error()))
+				return
+			}
+			var ok bool
+			checksum, ok = hyphae.FileHash(binary)
+			if !ok {
+				witness.Error(error.RuntimeFailure, error.Registry, "unable to checksum application through Hyphae", out.Pair("path", binary))
+				return
+			}
+		} else {
+			checksum = localChecksum
+		}
 	}
+	el := reg_el.ElementFromManifest(man, checksum)
 
 	r.mu.Lock()
 	defer r.mu.Unlock()

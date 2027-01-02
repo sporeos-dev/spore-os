@@ -36,7 +36,7 @@ func (r *lifecycleRegistry) OnNodeUninstallation(id string) {
 }
 
 func (r *lifecycleRegistry) OnNodeInstallation(ctx node_event.INodeInstallationContext) {
-	el := reg_el.ElementFromManifest(ctx.Manifest())
+	el := reg_el.ElementFromManifest(ctx.Manifest(), "")
 	event.Dispatch().RegistryAnnouncement.Notify(registry_event.New(el))
 	ctx.SetInstalled()
 }
